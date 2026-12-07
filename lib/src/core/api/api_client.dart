@@ -56,6 +56,20 @@ class ApiClient {
   Future<Map<String, dynamic>> getJson(String path) =>
       _send(() => _dio.get<dynamic>(path));
 
+  /// Endpoint list (mis. `/modules`) mengembalikan array JSON langsung.
+  Future<List<dynamic>> getList(
+    String path, {
+    Map<String, dynamic>? query,
+  }) async {
+    try {
+      final response = await _dio.get<dynamic>(path, queryParameters: query);
+      final data = response.data;
+      return data is List ? data : const [];
+    } on DioException catch (error) {
+      throw await _mapError(error);
+    }
+  }
+
   Future<Map<String, dynamic>> postJson(
     String path, [
     Map<String, dynamic>? body,

@@ -2,9 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/api_exception.dart';
 import '../../core/theme/clay.dart';
 import '../../data/app_state.dart';
+import '../../data/controllers/content_controllers.dart';
 import '../../data/models.dart';
+import '../../data/progress_debouncer.dart';
+import '../../data/repositories/module_repository.dart';
+import '../widgets/api_states.dart';
 import '../widgets/clay_widgets.dart';
 
 class MateriDetailPage extends ConsumerStatefulWidget {
@@ -17,7 +22,14 @@ class MateriDetailPage extends ConsumerStatefulWidget {
 
 class _MateriDetailPageState extends ConsumerState<MateriDetailPage> {
   final _scroll = ScrollController();
+  late final int _id = int.tryParse(widget.moduleId) ?? 0;
+  late final ModuleRepository _repo = ref.read(moduleRepositoryProvider);
+  late final ProgressDebouncer _progress = ProgressDebouncer(
+    send: (percent) => _repo.saveProgress(_id, percent),
+  );
+
   int _read = 0;
+  bool _seeded = false;
   bool _finishing = false;
   bool _finished = false;
   String? _message;
@@ -30,6 +42,9 @@ class _MateriDetailPageState extends ConsumerState<MateriDetailPage> {
 
   @override
   void dispose() {
+    // Kirim progres terakhir sebelum layar hilang.
+    _progress.flush();
+    _progress.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -37,11 +52,12 @@ class _MateriDetailPageState extends ConsumerState<MateriDetailPage> {
   void _trackRead() {
     if (!_scroll.hasClients) return;
     final max = _scroll.position.maxScrollExtent;
-    final percent = max <= 0 ? 100 : ((_scroll.offset / max) * 100).round().clamp(0, 100);
-    if (percent >= _read + 8 || percent == 100 && _read != 100) {
-      setState(() => _read = percent);
-      ref.read(appStateProvider.notifier).markRead(widget.moduleId, percent);
-    }
+    final percent = max <= 0
+        ? 100
+        : ((_scroll.offset / max) * 100).round().clamp(0, 100);
+
+    if (percent > _read) setState(() => _read = percent);
+    _progress.update(percent);
   }
 
   Future<void> _finish() async {
@@ -49,148 +65,214 @@ class _MateriDetailPageState extends ConsumerState<MateriDetailPage> {
       _finishing = true;
       _message = null;
     });
-    await Future.delayed(const Duration(milliseconds: 550));
-    if (!mounted) return;
-    ref.read(appStateProvider.notifier).completeModule(widget.moduleId);
-    setState(() {
-      _finishing = false;
-      _finished = true;
-      _read = 100;
-      _message = 'Materi selesai. +50 XP masuk ke akunmu.';
-    });
+
+    try {
+      final read = await _repo.complete(_id);
+      if (!mounted) return;
+      setState(() {
+        _finishing = false;
+        _finished = true;
+        _read = read.progress;
+        _message = 'Materi ditandai selesai. Membaca modul tidak menambah XP.';
+      });
+      ref.invalidate(modulesProvider);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _finishing = false;
+        _message = error.message;
+      });
+    }
   }
 
   void _askAi(LearningModule module) {
     final session = ref.read(appStateProvider.notifier).newSession();
-    final prompt = 'Jelaskan tentang ${module.title} dengan bahasa yang lebih sederhana.';
-    context.push('/ai/session/${session.id}?prefill=${Uri.encodeComponent(prompt)}');
+    final prompt =
+        'Jelaskan tentang ${module.title} dengan bahasa yang lebih sederhana.';
+    context.push(
+      '/ai/session/${session.id}?prefill=${Uri.encodeComponent(prompt)}',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(appStateProvider);
-    final c = Clay.of(context);
-    final module = state.modules.firstWhere(
-      (m) => m.id == widget.moduleId,
-      orElse: () => state.modules.first,
-    );
+    // Nilai awal progres diambil sekali dari server, bukan ditimpa tiap build.
+    ref.listen(moduleDetailProvider(_id), (previous, next) {
+      final module = next.value;
+      if (module == null || _seeded) return;
+      _seeded = true;
+      setState(() {
+        _read = module.readProgress;
+        _finished = module.markedDone;
+      });
+    });
+
+    final async = ref.watch(moduleDetailProvider(_id));
 
     return ClayScaffold(
-      child: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(S.gutter, S.md, S.gutter, S.lg),
-              children: [
-                TopBack(label: 'Materi', onTap: () => context.pop()),
-                const SizedBox(height: S.sm),
-                ClayCard(
-                  padding: const EdgeInsets.symmetric(horizontal: S.sm, vertical: S.sm),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text('SUDAH DIBACA', style: AppText.label(9, c.muted)),
-                          const Spacer(),
-                          Text('$_read%', style: AppText.label(12, c.ink)),
-                        ],
-                      ),
-                      const SizedBox(height: S.xs),
-                      SegmentedBar(value: _read / 100),
-                    ],
-                  ),
+      child: async.when(
+        loading: () => const Center(child: ApiLoading(label: 'Memuat materi')),
+        error: (error, _) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(S.gutter),
+            child: ApiError(
+              message: error is ApiException
+                  ? error.message
+                  : 'Server tidak bisa dihubungi. Coba lagi.',
+              onRetry: () => ref.invalidate(moduleDetailProvider(_id)),
+            ),
+          ),
+        ),
+        data: (module) => _body(context, module),
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, LearningModule module) {
+    final c = Clay.of(context);
+
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(S.gutter, S.md, S.gutter, S.lg),
+            children: [
+              TopBack(label: 'Materi', onTap: () => context.pop()),
+              const SizedBox(height: S.sm),
+              ClayCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: S.sm,
+                  vertical: S.sm,
                 ),
-                const SizedBox(height: S.md),
-                Wrap(
-                  spacing: S.xs,
-                  runSpacing: S.xs,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    DifficultyTag(module.difficulty),
-                    ClayChip('${module.minutes} menit baca'),
-                    ClayChip('Modul ${module.number.toString().padLeft(2, '0')}'),
+                    Row(
+                      children: [
+                        Text('SUDAH DIBACA', style: AppText.label(9, c.muted)),
+                        const Spacer(),
+                        Text('$_read%', style: AppText.label(12, c.ink)),
+                      ],
+                    ),
+                    const SizedBox(height: S.xs),
+                    SegmentedBar(value: _read / 100),
                   ],
                 ),
-                const SizedBox(height: S.sm),
-                Text(module.title, style: AppText.head(21, c.ink)),
-                const SizedBox(height: S.xs),
-                Text(module.summary, style: AppText.body(13.5, c.muted)),
-                const SizedBox(height: S.md),
+              ),
+              const SizedBox(height: S.md),
+              Wrap(
+                spacing: S.xs,
+                runSpacing: S.xs,
+                children: [
+                  DifficultyTag(module.difficulty),
+                  if (module.minutes != null)
+                    ClayChip('${module.minutes} menit baca'),
+                  ClayChip('Modul ${module.number.toString().padLeft(2, '0')}'),
+                ],
+              ),
+              const SizedBox(height: S.sm),
+              Text(module.title, style: AppText.head(21, c.ink)),
+              const SizedBox(height: S.xs),
+              Text(module.summary, style: AppText.body(13.5, c.muted)),
+              const SizedBox(height: S.md),
+              if (module.sections.isEmpty)
+                EmptyState(
+                  title: 'Isi materi belum tersedia.',
+                  body:
+                      'Server mengirim metadata modul tanpa isi. Coba muat ulang nanti.',
+                )
+              else
                 for (final section in module.sections) _Section(section: section),
-                const SizedBox(height: S.md),
-                ClayDivider(),
-                const SizedBox(height: S.md),
-                ClayCard(
-                  accent: true,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Mascot(Mascots.sitting, width: 46, height: 42),
-                      const SizedBox(width: S.sm),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('LATIHAN BERIKUTNYA', style: AppText.label(10, c.ink)),
-                            const SizedBox(height: S.xxs),
-                            Text(
-                              'Coba simulatornya. Semua skenario memakai data fiktif, tidak ada sistem nyata yang diakses.',
-                              style: AppText.body(12.5, c.muted),
-                            ),
-                          ],
-                        ),
+              const SizedBox(height: S.md),
+              ClayDivider(),
+              const SizedBox(height: S.md),
+              ClayCard(
+                accent: true,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Mascot(Mascots.sitting, width: 46, height: 42),
+                    const SizedBox(width: S.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'LATIHAN BERIKUTNYA',
+                            style: AppText.label(10, c.ink),
+                          ),
+                          const SizedBox(height: S.xxs),
+                          Text(
+                            'Coba simulatornya. Semua skenario memakai data fiktif, tidak ada sistem nyata yang diakses.',
+                            style: AppText.body(12.5, c.muted),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.fromLTRB(S.gutter, S.sm, S.gutter, S.sm),
+          decoration: BoxDecoration(
+            color: c.surface,
+            border: Border(top: BorderSide(color: c.line, width: 2)),
+            boxShadow: [
+              BoxShadow(
+                color: c.shadow,
+                blurRadius: 24,
+                offset: const Offset(0, -10),
+              ),
+            ],
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_message != null) ...[
+                  Text(
+                    _message!,
+                    style: AppText.label(
+                      9,
+                      _finished ? c.successText : c.muted,
+                    ),
                   ),
+                  const SizedBox(height: S.xs),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: ClayButton(
+                        _finished ? 'SELESAI' : 'TANDAI SELESAI',
+                        loading: _finishing,
+                        variant: _finished
+                            ? ClayButtonVariant.cta
+                            : ClayButtonVariant.primary,
+                        compact: true,
+                        onPressed: _finished || _finishing ? null : _finish,
+                      ),
+                    ),
+                    const SizedBox(width: S.xs),
+                    Expanded(
+                      child: ClayButton(
+                        'TANYA AI',
+                        variant: ClayButtonVariant.secondary,
+                        compact: true,
+                        onPressed: () => _askAi(module),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(S.gutter, S.sm, S.gutter, S.sm),
-            decoration: BoxDecoration(
-              color: c.surface,
-              border: Border(top: BorderSide(color: c.line, width: 2)),
-              boxShadow: [BoxShadow(color: c.shadow, blurRadius: 24, offset: const Offset(0, -10))],
-            ),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_message != null) ...[
-                    Text(_message!, style: AppText.label(9, _finished ? c.successText : c.muted)),
-                    const SizedBox(height: S.xs),
-                  ],
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ClayButton(
-                          _finished ? 'SELESAI' : 'TANDAI SELESAI',
-                          loading: _finishing,
-                          variant: _finished ? ClayButtonVariant.cta : ClayButtonVariant.primary,
-                          compact: true,
-                          onPressed: _finished || _finishing ? null : _finish,
-                        ),
-                      ),
-                      const SizedBox(width: S.xs),
-                      Expanded(
-                        child: ClayButton(
-                          'TANYA AI',
-                          variant: ClayButtonVariant.secondary,
-                          compact: true,
-                          onPressed: () => _askAi(module),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -208,7 +290,10 @@ class _Section extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (section.heading != null) ...[
-            Text(section.heading!, style: AppText.label(17, c.ink, spacing: .3)),
+            Text(
+              section.heading!,
+              style: AppText.label(17, c.ink, spacing: .3),
+            ),
             const SizedBox(height: S.xs),
           ],
           for (final p in section.paragraphs)
@@ -230,15 +315,28 @@ class _Section extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text((i + 1).toString().padLeft(2, '0'), style: AppText.label(11, c.signal)),
+                      Text(
+                        (i + 1).toString().padLeft(2, '0'),
+                        style: AppText.label(11, c.signal),
+                      ),
                       const SizedBox(width: S.sm),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(section.steps[i].title, style: AppText.body(13, c.ink, weight: FontWeight.w600)),
+                            Text(
+                              section.steps[i].title,
+                              style: AppText.body(
+                                13,
+                                c.ink,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
                             const SizedBox(height: 2),
-                            Text(section.steps[i].body, style: AppText.body(12.5, c.muted)),
+                            Text(
+                              section.steps[i].body,
+                              style: AppText.body(12.5, c.muted),
+                            ),
                           ],
                         ),
                       ),
@@ -248,7 +346,11 @@ class _Section extends StatelessWidget {
               ),
           if (section.code != null) ...[
             const SizedBox(height: S.xs),
-            CodeBox(title: section.code!.title, code: section.code!.code, safe: section.code!.safe),
+            CodeBox(
+              title: section.code!.title,
+              code: section.code!.code,
+              safe: section.code!.safe,
+            ),
           ],
         ],
       ),

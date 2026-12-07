@@ -65,7 +65,9 @@ class LearningModule {
   final String title;
   final String summary;
   final Difficulty difficulty;
-  final int minutes;
+
+  /// Null bila server tidak menyediakan durasi; UI menyembunyikan chip-nya.
+  final int? minutes;
   final List<ModuleSection> sections;
   int readProgress;
   bool markedDone;
@@ -76,7 +78,7 @@ class LearningModule {
     required this.title,
     required this.summary,
     required this.difficulty,
-    required this.minutes,
+    this.minutes,
     required this.sections,
     this.readProgress = 0,
     this.markedDone = false,
@@ -118,20 +120,35 @@ class SimResult {
   final String sim;
   final bool correct;
   final int score;
-  final int xp;
   final String headline;
   final String detail;
   final List<String> insights;
+
+  /// Jawaban mentah untuk backend; server yang menentukan `correct` dan `score`.
+  final Map<String, dynamic> answers;
+  final int durationSeconds;
 
   const SimResult({
     required this.sim,
     required this.correct,
     required this.score,
-    required this.xp,
     required this.headline,
     required this.detail,
     required this.insights,
+    this.answers = const {},
+    this.durationSeconds = 0,
   });
+
+  SimResult withDuration(int seconds) => SimResult(
+    sim: sim,
+    correct: correct,
+    score: score,
+    headline: headline,
+    detail: detail,
+    insights: insights,
+    answers: answers,
+    durationSeconds: seconds,
+  );
 }
 
 class BadgeItem {

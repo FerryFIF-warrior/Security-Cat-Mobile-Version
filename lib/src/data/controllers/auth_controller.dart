@@ -119,6 +119,16 @@ class AuthController extends AsyncNotifier<AuthState> {
     );
   }
 
+  /// Ambil ulang progression dari server tanpa mengubah status login.
+  /// Dipakai layar yang butuh XP terbaru (mis. hasil simulator).
+  Future<void> refreshProgression() async {
+    try {
+      _authenticate(await _repo.me());
+    } on ApiException {
+      // Jaringan bermasalah: biarkan nilai terakhir, jangan logout.
+    }
+  }
+
   void _authenticate(MeResult result) {
     state = AsyncData(AuthAuthenticated(result.user, result.progression));
     // Sementara: layar lama masih membaca AppState. Sumber XP tetap server.

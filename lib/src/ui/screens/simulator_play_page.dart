@@ -18,6 +18,9 @@ class SimulatorPlayPage extends ConsumerStatefulWidget {
 }
 
 class _SimulatorPlayPageState extends ConsumerState<SimulatorPlayPage> {
+  /// Durasi dikirim sebagai klaim client; server memvalidasi rentangnya.
+  late final DateTime _startedAt = DateTime.now();
+
   @override
   void initState() {
     super.initState();
@@ -37,7 +40,11 @@ class _SimulatorPlayPageState extends ConsumerState<SimulatorPlayPage> {
 
   void _finish(SimResult result) {
     if (!mounted) return;
-    context.pushReplacement('/simulasi/${widget.sim}/result', extra: result);
+    final seconds = DateTime.now().difference(_startedAt).inSeconds.clamp(0, 1800);
+    context.pushReplacement(
+      '/simulasi/${widget.sim}/result',
+      extra: result.withDuration(seconds),
+    );
   }
 
   Future<void> _exit() async {
@@ -232,7 +239,7 @@ class _PhishingPlayState extends State<_PhishingPlay> {
         sim: widget.sim.key,
         correct: correct,
         score: correct ? 90 : 0,
-        xp: correct ? 90 : 20,
+        answers: {'selected_email': _selected!},
         headline: correct
             ? 'Email terdeteksi sebagai phishing!'
             : 'Email itu legitimate. Coba lagi?',
@@ -387,7 +394,7 @@ class _BruteForcePlayState extends State<_BruteForcePlay> {
           sim: widget.sim.key,
           correct: true,
           score: 70,
-          xp: 70,
+          answers: {'blocked': _blocked, 'attempts': _attempts},
           headline: 'Rate limiting berhasil memblokir setelah $_threshold attempt.',
           detail:
               'Setelah $_threshold percobaan, server membalas 429 dan berhenti menerima tebakan. Tanpa batas ini, penyerang bisa mencoba jutaan kombinasi.',
@@ -582,7 +589,7 @@ class _SqliPlayState extends State<_SqliPlay> {
         sim: widget.sim.key,
         correct: true,
         score: 100,
-        xp: 100,
+        answers: {'compared': true},
         headline: 'Input divalidasi. Query protected tetap berparameter.',
         detail:
             'Payload mengubah teks query rentan, tetapi query protected memakai placeholder. Database memperlakukan seluruh input sebagai nilai, bukan perintah.',
@@ -693,7 +700,7 @@ class _AuthPlayState extends State<_AuthPlay> {
           sim: widget.sim.key,
           correct: true,
           score: 80,
-          xp: 80,
+          answers: {'steps_completed': _step + 1},
           headline: 'MFA berhasil memblokir unauthorized access.',
           detail:
               'Password yang bocor saja tidak cukup. Kode authenticator menahan langkah kedua, dan rotasi token membuat sesi lama tidak bisa dipakai ulang.',

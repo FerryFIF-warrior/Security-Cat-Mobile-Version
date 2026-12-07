@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/api_exception.dart';
 import '../../core/theme/clay.dart';
-import '../../data/app_state.dart';
+import '../../data/controllers/content_controllers.dart';
 import '../../data/models.dart';
+import '../widgets/api_states.dart';
 import '../widgets/clay_widgets.dart';
 
 class MateriPage extends ConsumerStatefulWidget {
@@ -26,16 +28,16 @@ class _MateriPageState extends ConsumerState<MateriPage> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(appStateProvider);
     final c = Clay.of(context);
+    final async = ref.watch(modulesProvider(_filter));
+    final modules = async.value ?? const <LearningModule>[];
+    final done = modules.where((m) => m.done).length;
+
     final query = _search.text.trim().toLowerCase();
-    final visible = state.modules.where((m) {
-      final matchLevel = _filter == null || m.difficulty == _filter;
-      final matchQuery =
-          query.isEmpty ||
+    final visible = modules.where((m) {
+      return query.isEmpty ||
           m.title.toLowerCase().contains(query) ||
           m.summary.toLowerCase().contains(query);
-      return matchLevel && matchQuery;
     }).toList();
 
     return ListView(
@@ -44,13 +46,15 @@ class _MateriPageState extends ConsumerState<MateriPage> {
         ScreenHead(
           chip: 'FR-03 · MATERI',
           title: 'Materi',
-          subtitle: '${state.modulesDone} dari ${state.modules.length} modul selesai',
+          subtitle: async.isLoading
+              ? 'Memuat modul dari server...'
+              : '$done dari ${modules.length} modul selesai',
           trailing: Mascot(Mascots.walking, width: 52, height: 48),
         ),
         const SizedBox(height: S.md),
         SegmentedBar(
-          value: state.modulesDone / state.modules.length,
-          segments: state.modules.length,
+          value: modules.isEmpty ? 0 : done / modules.length,
+          segments: modules.isEmpty ? 1 : modules.length,
         ),
         const SizedBox(height: S.lg),
         ClayField(
@@ -58,7 +62,7 @@ class _MateriPageState extends ConsumerState<MateriPage> {
           controller: _search,
           hint: 'Judul atau topik',
           onChanged: (_) => setState(() {}),
-          helper: 'Daftar ikut menyaring saat kamu mengetik.',
+          helper: 'Pencarian menyaring daftar yang sudah dimuat.',
         ),
         const SizedBox(height: S.lg),
         Text('TINGKAT KESULITAN', style: AppText.label(10, c.muted)),
@@ -67,7 +71,11 @@ class _MateriPageState extends ConsumerState<MateriPage> {
           spacing: S.xs,
           runSpacing: S.xs,
           children: [
-            ClayFilter(label: 'Semua', selected: _filter == null, onTap: () => setState(() => _filter = null)),
+            ClayFilter(
+              label: 'Semua',
+              selected: _filter == null,
+              onTap: () => setState(() => _filter = null),
+            ),
             for (final d in Difficulty.values)
               ClayFilter(
                 label: d.label,
@@ -80,10 +88,21 @@ class _MateriPageState extends ConsumerState<MateriPage> {
         const SizedBox(height: S.lg),
         SectionHead('Daftar modul', trailing: '${visible.length} MODUL'),
         const SizedBox(height: S.xs),
-        if (visible.isEmpty)
+        if (async.isLoading)
+          const ApiLoading(label: 'Memuat modul')
+        else if (async.hasError)
+          ApiError(
+            message: _messageOf(async.error),
+            onRetry: () => ref.invalidate(modulesProvider(_filter)),
+          )
+        else if (visible.isEmpty)
           EmptyState(
-            title: 'Belum ada modul yang cocok, Hero.',
-            body: 'Coba kata kunci lain, atau kembalikan filter ke Semua.',
+            title: modules.isEmpty
+                ? 'Belum ada modul di server, Hero.'
+                : 'Belum ada modul yang cocok, Hero.',
+            body: modules.isEmpty
+                ? 'Materi akan muncul di sini setelah admin mempublikasikannya.'
+                : 'Coba kata kunci lain, atau kembalikan filter ke Semua.',
             action: ClayButton(
               'RESET FILTER',
               compact: true,
@@ -103,11 +122,18 @@ class _MateriPageState extends ConsumerState<MateriPage> {
               child: _ModuleCard(module: m),
             ),
         const SizedBox(height: S.md),
-        Text('Modul yang sudah dibuka bisa dibaca offline.', style: AppText.label(9, c.muted)),
+        Text(
+          'Materi dibaca dari server. Progres baca disimpan per akun.',
+          style: AppText.label(9, c.muted),
+        ),
       ],
     );
   }
 }
+
+String _messageOf(Object? error) => error is ApiException
+    ? error.message
+    : 'Server tidak bisa dihubungi. Coba lagi.';
 
 class _ModuleCard extends StatelessWidget {
   final LearningModule module;
@@ -132,7 +158,10 @@ class _ModuleCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(module.title, style: AppText.label(16, c.ink, spacing: .4)),
+                  Text(
+                    module.title,
+                    style: AppText.label(16, c.ink, spacing: .4),
+                  ),
                   const SizedBox(height: 2),
                   Text(
                     module.summary,
@@ -144,8 +173,13 @@ class _ModuleCard extends StatelessWidget {
                   Row(
                     children: [
                       DifficultyTag(module.difficulty),
-                      const SizedBox(width: S.xs),
-                      Text('${module.minutes} MENIT', style: AppText.label(9, c.muted)),
+                      if (module.minutes != null) ...[
+                        const SizedBox(width: S.xs),
+                        Text(
+                          '${module.minutes} MENIT',
+                          style: AppText.label(9, c.muted),
+                        ),
+                      ],
                       if (module.done) ...[
                         const SizedBox(width: S.xs),
                         Text('SELESAI', style: AppText.label(9, c.successText)),
@@ -162,7 +196,10 @@ class _ModuleCard extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: module.done ? Clay.accent3 : c.inset,
-                border: Border.all(color: module.done ? Clay.accent3Deep : c.line, width: 2),
+                border: Border.all(
+                  color: module.done ? Clay.accent3Deep : c.line,
+                  width: 2,
+                ),
                 borderRadius: BorderRadius.circular(9),
               ),
               child: Text(

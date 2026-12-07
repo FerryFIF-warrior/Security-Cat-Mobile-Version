@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/api_exception.dart';
 import '../../core/theme/clay.dart';
 import '../../data/app_state.dart';
+import '../../data/controllers/auth_controller.dart';
+import '../../data/controllers/content_controllers.dart';
 import '../../data/models.dart';
+import '../../data/repositories/simulation_repository.dart';
 import '../widgets/clay_widgets.dart';
 
 class SimulatorResultPage extends ConsumerStatefulWidget {
@@ -13,18 +17,61 @@ class SimulatorResultPage extends ConsumerStatefulWidget {
   const SimulatorResultPage({super.key, required this.sim, this.result});
 
   @override
-  ConsumerState<SimulatorResultPage> createState() => _SimulatorResultPageState();
+  ConsumerState<SimulatorResultPage> createState() =>
+      _SimulatorResultPageState();
 }
 
 class _SimulatorResultPageState extends ConsumerState<SimulatorResultPage> {
+  /// Satu id per percobaan: retry memakai id yang sama, jadi server tidak
+  /// membuat attempt kedua.
+  late final String _attemptId =
+      'mob-${widget.sim}-${DateTime.now().millisecondsSinceEpoch}';
+  late final SimulationRepository _repo = ref.read(simulationRepositoryProvider);
+
+  SimulationAttemptResult? _saved;
+  String? _error;
+  bool _syncing = false;
+
   @override
   void initState() {
     super.initState();
-    final result = widget.result;
-    if (result != null) {
+    if (widget.result != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        ref.read(appStateProvider.notifier).completeSimulation(result);
+        if (mounted) _submit();
+      });
+    }
+  }
+
+  Future<void> _submit() async {
+    final result = widget.result;
+    if (result == null || _syncing) return;
+
+    setState(() {
+      _syncing = true;
+      _error = null;
+    });
+
+    try {
+      final saved = await _repo.finish(
+        key: result.sim,
+        attemptId: _attemptId,
+        answers: result.answers,
+        durationSeconds: result.durationSeconds,
+      );
+      if (!mounted) return;
+      setState(() {
+        _syncing = false;
+        _saved = saved;
+      });
+      ref.invalidate(simulationProgressProvider);
+      // XP tidak berubah karena simulator mobile, tapi angka di layar harus
+      // sama dengan server.
+      await ref.read(authControllerProvider.notifier).refreshProgression();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _syncing = false;
+        _error = error.message;
       });
     }
   }
@@ -32,15 +79,23 @@ class _SimulatorResultPageState extends ConsumerState<SimulatorResultPage> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appStateProvider);
+    final progressMap =
+        ref.watch(simulationProgressProvider).value ??
+        const <String, SimulationProgress>{};
+    final auth = ref.watch(authControllerProvider).value;
     final c = Clay.of(context);
+
     final sim = state.sims.firstWhere(
       (s) => s.key == widget.sim,
       orElse: () => state.sims.first,
     );
     final result = widget.result;
-    final correct = result?.correct ?? false;
-    final score = result?.score ?? 0;
-    final xp = result?.xp ?? 0;
+    final correct = _saved?.correct ?? result?.correct ?? false;
+    final score = _saved?.score ?? result?.score ?? 0;
+    final maxScore = _saved?.maxScore ?? 100;
+    final percent =
+        progressMap[SimulationRepository.canonicalKey(widget.sim)]?.percent ?? 0;
+    final totalXp = auth is AuthAuthenticated ? auth.progression.xp : null;
 
     return ClayScaffold(
       child: Column(
@@ -56,30 +111,47 @@ class _SimulatorResultPageState extends ConsumerState<SimulatorResultPage> {
                 Center(
                   child: Column(
                     children: [
-                      Mascot(correct ? Mascots.proud : Mascots.stretching, width: 130, height: 120),
+                      Mascot(
+                        correct ? Mascots.proud : Mascots.stretching,
+                        width: 130,
+                        height: 120,
+                      ),
                       const SizedBox(height: S.sm),
                       Text('SKOR', style: AppText.label(9, c.muted)),
                       Text.rich(
                         TextSpan(
                           children: [
-                            TextSpan(text: '$score', style: AppText.display(30, c.ink)),
-                            TextSpan(text: '/100', style: AppText.display(13, c.muted)),
+                            TextSpan(
+                              text: '$score',
+                              style: AppText.display(30, c.ink),
+                            ),
+                            TextSpan(
+                              text: '/$maxScore',
+                              style: AppText.display(13, c.muted),
+                            ),
                           ],
                         ),
                       ),
                       const SizedBox(height: S.xs),
                       ClayChip(
-                        '+$xp XP',
-                        color: correct ? Clay.accent3 : Clay.danger,
+                        _syncLabel,
+                        color: _error != null ? Clay.danger : Clay.accent3,
                         tint: .24,
                       ),
+                      if (totalXp != null) ...[
+                        const SizedBox(height: S.xxs),
+                        Text(
+                          'TOTAL XP AKUN: $totalXp',
+                          style: AppText.label(9, c.muted),
+                        ),
+                      ],
                     ],
                   ),
                 ),
                 const SizedBox(height: S.md),
                 Text(
                   result?.headline ??
-                      (sim.progress >= 100
+                      (percent >= 100
                           ? 'Simulator ini sudah kamu selesaikan.'
                           : 'Belum ada hasil tersimpan. Coba mainkan dulu.'),
                   style: AppText.head(19, c.ink),
@@ -87,11 +159,36 @@ class _SimulatorResultPageState extends ConsumerState<SimulatorResultPage> {
                 const SizedBox(height: S.xs),
                 Text(
                   result?.detail ??
-                      'Kerjakan simulator ini dari awal untuk mendapatkan skor dan XP.',
+                      'Kerjakan simulator ini dari awal untuk mendapatkan skor.',
                   style: AppText.body(13, c.muted),
                 ),
+                if (_error != null) ...[
+                  const SizedBox(height: S.md),
+                  ClayCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'HASIL BELUM TERSIMPAN',
+                          style: AppText.label(10, c.dangerText),
+                        ),
+                        const SizedBox(height: S.xxs),
+                        Text(_error!, style: AppText.body(12.5, c.muted)),
+                        const SizedBox(height: S.sm),
+                        ClayButton(
+                          'COBA KIRIM ULANG',
+                          compact: true,
+                          showSuffix: false,
+                          variant: ClayButtonVariant.ghost,
+                          loading: _syncing,
+                          onPressed: _syncing ? null : _submit,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: S.md),
-                SegmentedBar(value: sim.progress / 100, color: Clay.accent3),
+                SegmentedBar(value: percent / 100, color: Clay.accent3),
                 const SizedBox(height: S.lg),
                 ClayCard(
                   child: Column(
@@ -107,7 +204,12 @@ class _SimulatorResultPageState extends ConsumerState<SimulatorResultPage> {
                             children: [
                               Text('◆', style: AppText.label(10, c.signal)),
                               const SizedBox(width: S.xs),
-                              Expanded(child: Text(sim.insights[i], style: AppText.body(13, c.ink))),
+                              Expanded(
+                                child: Text(
+                                  sim.insights[i],
+                                  style: AppText.body(13, c.ink),
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -118,18 +220,28 @@ class _SimulatorResultPageState extends ConsumerState<SimulatorResultPage> {
                 ClayDivider(),
                 const SizedBox(height: S.xs),
                 Text(
-                  'Semua data simulasi fiktif. XP dan progres dikirim ke akunmu.',
+                  'Skor dihitung server dari jawabanmu. Simulator mobile tidak '
+                  'menambah XP dan bukan progres level/floor web.',
                   style: AppText.label(9, c.muted),
                 ),
               ],
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: S.gutter, vertical: S.sm),
+            padding: const EdgeInsets.symmetric(
+              horizontal: S.gutter,
+              vertical: S.sm,
+            ),
             decoration: BoxDecoration(
               color: c.surface,
               border: Border(top: BorderSide(color: c.line, width: 2)),
-              boxShadow: [BoxShadow(color: c.shadow, blurRadius: 24, offset: const Offset(0, -10))],
+              boxShadow: [
+                BoxShadow(
+                  color: c.shadow,
+                  blurRadius: 24,
+                  offset: const Offset(0, -10),
+                ),
+              ],
             ),
             child: SafeArea(
               top: false,
@@ -140,7 +252,9 @@ class _SimulatorResultPageState extends ConsumerState<SimulatorResultPage> {
                       'COBA LAGI',
                       variant: ClayButtonVariant.secondary,
                       compact: true,
-                      onPressed: () => context.pushReplacement('/simulasi/${sim.key}/intro'),
+                      onPressed: () => context.pushReplacement(
+                        '/simulasi/${sim.key}/intro',
+                      ),
                     ),
                   ),
                   const SizedBox(width: S.xs),
@@ -158,5 +272,12 @@ class _SimulatorResultPageState extends ConsumerState<SimulatorResultPage> {
         ],
       ),
     );
+  }
+
+  String get _syncLabel {
+    if (_syncing) return 'MENGIRIM...';
+    if (_error != null) return 'BELUM TERSINKRON';
+    if (_saved != null) return 'TERSIMPAN';
+    return 'TANPA HASIL';
   }
 }

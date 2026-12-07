@@ -167,60 +167,9 @@ class AppStateController extends Notifier<AppState> {
 
   void setNotifications(bool value) => _commit((s) => s.notifications = value);
 
-  void markRead(String moduleId, int percent) => _commit((s) {
-    final m = s.modules.firstWhere((m) => m.id == moduleId);
-    if (percent > m.readProgress) m.readProgress = percent;
-  });
-
-  void completeModule(String moduleId) => _commit((s) {
-    final m = s.modules.firstWhere((m) => m.id == moduleId);
-    if (m.markedDone) return;
-    m.markedDone = true;
-    m.readProgress = 100;
-    s.profile.totalXp += 50;
-    s.activities.insert(
-      0,
-      ActivityItem(
-        text: 'Materi selesai: ${m.title} · +50 XP',
-        time: DateTime.now(),
-        kind: ActivityKind.material,
-      ),
-    );
-    if (s.modulesDone >= 3) _earn(s, 'Bookworm');
-  });
-
-  void completeSimulation(SimResult result) => _commit((s) {
-    final sim = s.sim(result.sim);
-    sim.progress = result.correct ? 100 : (sim.progress > 25 ? sim.progress : 25);
-    if ((sim.best ?? 0) < result.score) sim.best = result.score;
-    s.profile.totalXp += result.xp;
-    s.activities.insert(
-      0,
-      ActivityItem(
-        text: 'Simulasi ${sim.title} ${result.correct ? 'selesai' : 'dicoba'} · +${result.xp} XP',
-        time: DateTime.now(),
-        kind: ActivityKind.simulation,
-      ),
-    );
-    _earn(s, 'Rookie');
-    if (result.correct) _earn(s, 'Guardian');
-    if (s.sims.where((x) => x.progress > 0).length >= 4) {
-      _earn(s, 'Trial Run');
-    }
-    if (s.badges.where((b) => b.earned && b.name != 'Collector').length ==
-        s.badges.where((b) => b.name != 'Collector').length) {
-      _earn(s, 'Collector');
-    }
-  });
-
-  void _earn(AppState s, String name) {
-    for (final badge in s.badges) {
-      if (badge.name == name && !badge.earned) {
-        badge.earned = true;
-        badge.earnedOn = '8 November 2026';
-      }
-    }
-  }
+  // Progres modul dan simulator tidak lagi ditulis lokal: sumbernya API
+  // (`module_reads` dan `mobile_simulation_attempts`). XP tidak bertambah dari
+  // membaca modul atau menjalankan simulator mobile.
 
   ChatSession newSession() {
     final session = ChatSession(
