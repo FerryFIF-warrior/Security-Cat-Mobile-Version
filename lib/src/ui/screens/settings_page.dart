@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/clay.dart';
 import '../../data/app_state.dart';
+import '../../data/controllers/auth_controller.dart';
 import '../widgets/clay_widgets.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
@@ -40,9 +41,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       confirmLabel: 'YA, LOGOUT',
     );
     if (!ok || !mounted) return;
-    await Store.clearToken();
-    authGate.set(false);
-    if (mounted) context.go('/login');
+    await ref.read(authControllerProvider.notifier).logout();
+    // Router mengarahkan ke /login setelah state menjadi Unauthenticated.
   }
 
   @override

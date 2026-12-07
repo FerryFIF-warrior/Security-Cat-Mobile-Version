@@ -1,18 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/clay.dart';
 import '../../data/app_state.dart';
+import '../../data/controllers/auth_controller.dart';
 import '../widgets/clay_widgets.dart';
 
-class SplashPage extends StatefulWidget {
+class SplashPage extends ConsumerStatefulWidget {
   const SplashPage({super.key});
 
   @override
-  State<SplashPage> createState() => _SplashPageState();
+  ConsumerState<SplashPage> createState() => _SplashPageState();
 }
 
-class _SplashPageState extends State<SplashPage> {
+class _SplashPageState extends ConsumerState<SplashPage> {
   int _step = 0;
   bool _visible = false;
 
@@ -26,16 +28,17 @@ class _SplashPageState extends State<SplashPage> {
   }
 
   Future<void> _boot() async {
-    final hasToken = await Store.hasToken();
+    final auth = ref.read(authControllerProvider.notifier);
     for (var i = 1; i <= 3; i++) {
       await Future.delayed(const Duration(milliseconds: 320));
       if (!mounted) return;
       setState(() => _step = i);
     }
+    await auth.restore();
     await Future.delayed(const Duration(milliseconds: 280));
     if (!mounted) return;
-    if (hasToken) {
-      authGate.set(true);
+    final state = ref.read(authControllerProvider).value;
+    if (state is AuthAuthenticated) {
       context.go('/home');
     } else if (!Store.getFlag('onboarded')) {
       context.go('/onboarding');

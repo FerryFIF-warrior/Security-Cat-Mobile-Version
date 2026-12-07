@@ -26,41 +26,36 @@ class Store {
   static Future<void> delete(String key) async => _box?.delete(key);
 
   static const _secure = FlutterSecureStorage();
+  static String? _token;
 
   static Future<void> saveToken(String token) async {
+    _token = token;
     try {
       await _secure.write(key: 'access_token', value: token);
     } catch (_) {
-      // Web/local fallback: session-only login still works.
+      // shortcut: web/dev tanpa secure storage, sesi hanya bertahan di memori
+      // sampai app ditutup. Ganti saat target rilis web.
     }
   }
 
-  static Future<bool> hasToken() async {
+  static Future<String?> readToken() async {
+    if (_token != null) return _token;
     try {
-      return await _secure.read(key: 'access_token') != null;
+      return _token = await _secure.read(key: 'access_token');
     } catch (_) {
-      return false;
+      return null;
     }
   }
+
+  static Future<bool> hasToken() async => await readToken() != null;
 
   static Future<void> clearToken() async {
+    _token = null;
     try {
       await _secure.delete(key: 'access_token');
     } catch (_) {}
   }
 }
-
-class AuthGate extends ChangeNotifier {
-  bool _authed = false;
-  bool get authed => _authed;
-  void set(bool value) {
-    if (_authed == value) return;
-    _authed = value;
-    notifyListeners();
-  }
-}
-
-final authGate = AuthGate();
 
 final themeModeProvider = NotifierProvider<ThemeModeController, ThemeMode>(
   ThemeModeController.new,
@@ -158,9 +153,16 @@ class AppStateController extends Notifier<AppState> {
     Store.put('app_state', _encode(state));
   }
 
-  void setUser({String? name, String? email}) => _commit((s) {
-    if (name != null && name.isNotEmpty) s.profile.name = name;
-    if (email != null && email.isNotEmpty) s.profile.email = email;
+  /// Sementara: identitas dari `/me` ditulis ke profil lokal supaya layar lama
+  /// tidak menampilkan data seed. Pindah penuh ke API di PRD-04.
+  void syncIdentity({
+    required String name,
+    required String email,
+    required int xp,
+  }) => _commit((s) {
+    s.profile.name = name;
+    s.profile.email = email;
+    s.profile.totalXp = xp;
   });
 
   void setNotifications(bool value) => _commit((s) => s.notifications = value);

@@ -9,8 +9,6 @@ import 'src/router/app_router.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Store.init();
-  // Hydrate auth before the router runs so deep links and reloads keep the session.
-  authGate.set(await Store.hasToken());
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   runApp(const ProviderScope(child: SecurityCatApp()));
@@ -26,7 +24,7 @@ class SecurityCatApp extends ConsumerWidget {
       theme: buildClayTheme(Brightness.light),
       darkTheme: buildClayTheme(Brightness.dark),
       themeMode: ref.watch(themeModeProvider),
-      routerConfig: appRouter,
+      routerConfig: ref.watch(appRouterProvider),
       debugShowCheckedModeBanner: false,
     );
   }

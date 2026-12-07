@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/api_exception.dart';
 import '../../core/theme/clay.dart';
-import '../../data/app_state.dart';
+import '../../data/controllers/auth_controller.dart';
 import '../widgets/clay_widgets.dart';
 
 class RegisterPage extends ConsumerStatefulWidget {
@@ -14,21 +15,23 @@ class RegisterPage extends ConsumerStatefulWidget {
 }
 
 class _RegisterPageState extends ConsumerState<RegisterPage> {
-  final _name = TextEditingController();
+  final _callsign = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
   bool _obscure = true;
   bool _loading = false;
-  String? _nameError;
+  bool _ethics = false;
+  String? _callsignError;
   String? _emailError;
   String? _passwordError;
   String? _confirmError;
+  String? _ethicsError;
   String? _formMessage;
 
   @override
   void dispose() {
-    _name.dispose();
+    _callsign.dispose();
     _email.dispose();
     _password.dispose();
     _confirm.dispose();
@@ -36,30 +39,45 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   }
 
   Future<void> _submit() async {
+    final callsign = _callsign.text.trim();
     setState(() {
-      _nameError = _name.text.trim().length < 2 ? 'Nama minimal 2 karakter.' : null;
+      _callsignError = RegExp(r'^[A-Za-z0-9_-]{3,30}$').hasMatch(callsign)
+          ? null
+          : 'Callsign 3–30 karakter: huruf, angka, - atau _';
       _emailError = !_email.text.contains('@') || !_email.text.contains('.')
           ? 'Format email belum benar.'
           : null;
       _passwordError = _password.text.length < 8 ? 'Password minimal 8 karakter.' : null;
       _confirmError = _confirm.text != _password.text ? 'Konfirmasi password belum sama.' : null;
+      _ethicsError = _ethics ? null : 'Centang janji etika dulu.';
       _formMessage = null;
     });
-    if ([_nameError, _emailError, _passwordError, _confirmError].any((e) => e != null)) {
+    if ([_callsignError, _emailError, _passwordError, _confirmError, _ethicsError]
+        .any((e) => e != null)) {
       return;
     }
 
     setState(() => _loading = true);
-    await Future.delayed(const Duration(milliseconds: 750));
-    if (!mounted) return;
-
-    await Store.saveToken('demo-sanctum-token');
-    ref.read(appStateProvider.notifier).setUser(
-      name: _name.text.trim(),
-      email: _email.text.trim(),
-    );
-    authGate.set(true);
-    if (mounted) context.go('/home');
+    try {
+      await ref.read(authControllerProvider.notifier).register(
+            callsign: callsign,
+            email: _email.text.trim(),
+            password: _password.text,
+            passwordConfirmation: _confirm.text,
+          );
+      // Router mengarahkan ke /home setelah state menjadi Authenticated.
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _callsignError = error.fieldErrors['callsign'];
+        _emailError = error.fieldErrors['email'];
+        _passwordError = error.fieldErrors['password'];
+        _ethicsError = error.fieldErrors['ethics_pact'];
+        _formMessage = error.message;
+      });
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -85,11 +103,12 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           ),
           const SizedBox(height: S.lg),
           ClayField(
-            label: 'Nama',
-            controller: _name,
-            hint: 'Nama panggilan',
+            label: 'Callsign',
+            controller: _callsign,
+            hint: 'Contoh: NAMA01',
             textInputAction: TextInputAction.next,
-            error: _nameError,
+            helper: '3–30 karakter: huruf, angka, - atau _',
+            error: _callsignError,
           ),
           const SizedBox(height: S.md),
           ClayField(
@@ -123,6 +142,46 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             textInputAction: TextInputAction.done,
             error: _confirmError,
           ),
+          const SizedBox(height: S.md),
+          GestureDetector(
+            onTap: () => setState(() {
+              _ethics = !_ethics;
+              if (_ethics) _ethicsError = null;
+            }),
+            behavior: HitTestBehavior.opaque,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _ethics ? Clay.accent : c.inset,
+                    border: Border.all(
+                      color: _ethics ? Clay.accentDeep : c.line,
+                      width: 2,
+                    ),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: _ethics
+                      ? const Icon(Icons.check, size: 14, color: Clay.accentInk)
+                      : null,
+                ),
+                const SizedBox(width: S.xs),
+                Expanded(
+                  child: Text(
+                    'Saya berjanji memakai ilmu ini untuk bertahan, bukan menyerang.',
+                    style: AppText.body(12, c.muted),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_ethicsError != null) ...[
+            const SizedBox(height: 6),
+            Text(_ethicsError!.toUpperCase(), style: AppText.label(10, c.dangerText)),
+          ],
           const SizedBox(height: S.lg),
           ClayButton(
             'CREATE CHARACTER',

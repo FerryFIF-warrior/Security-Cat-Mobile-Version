@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../data/app_state.dart';
+import '../data/controllers/auth_controller.dart';
 import '../data/models.dart';
 import '../ui/screens/about_page.dart';
 import '../ui/screens/ai_tutor_page.dart';
@@ -25,20 +26,30 @@ import '../ui/shell/app_shell.dart';
 
 final _rootKey = GlobalKey<NavigatorState>();
 
-/// Route map from ListKebutuhanHalaman §3.
-final appRouter = GoRouter(
-  navigatorKey: _rootKey,
-  initialLocation: '/splash',
-  refreshListenable: authGate,
-  redirect: (context, state) {
-    final location = state.matchedLocation;
-    const public = {'/splash', '/onboarding', '/login', '/register'};
-    if (!authGate.authed && !public.contains(location)) return '/login';
-    if (authGate.authed && (location == '/login' || location == '/register')) {
-      return '/home';
-    }
-    return null;
-  },
+/// Route map from ListKebutuhanHalaman §3. Guard memakai `AuthController`.
+final appRouterProvider = Provider<GoRouter>((ref) {
+  // GoRouter butuh Listenable; AuthController tidak. Counter cukup sebagai pemicu.
+  final refresh = ValueNotifier<int>(0);
+  ref.listen(authControllerProvider, (previous, next) => refresh.value++);
+  ref.onDispose(refresh.dispose);
+
+  return GoRouter(
+    navigatorKey: _rootKey,
+    initialLocation: '/splash',
+    refreshListenable: refresh,
+    redirect: (context, state) {
+      final auth = ref.read(authControllerProvider);
+      // Splash yang memutuskan tujuan selama boot dan validasi token.
+      if (auth.isLoading) return null;
+      final authed = auth.value is AuthAuthenticated;
+      final location = state.matchedLocation;
+      const public = {'/splash', '/onboarding', '/login', '/register'};
+      if (!authed && !public.contains(location)) return '/login';
+      if (authed && (location == '/login' || location == '/register')) {
+        return '/home';
+      }
+      return null;
+    },
   routes: [
     GoRoute(path: '/splash', builder: (context, state) => const SplashPage()),
     GoRoute(
@@ -141,4 +152,5 @@ final appRouter = GoRouter(
       builder: (context, state) => const AboutPage(),
     ),
   ],
-);
+  );
+});

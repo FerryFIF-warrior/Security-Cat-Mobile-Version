@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/api_exception.dart';
 import '../../core/theme/clay.dart';
-import '../../data/app_state.dart';
+import '../../data/controllers/auth_controller.dart';
 import '../widgets/clay_widgets.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
@@ -14,57 +15,59 @@ class LoginPage extends ConsumerStatefulWidget {
 }
 
 class _LoginPageState extends ConsumerState<LoginPage> {
-  final _email = TextEditingController();
+  final _identifier = TextEditingController();
   final _password = TextEditingController();
   bool _obscure = true;
   bool _loading = false;
-  String? _emailError;
+  String? _identifierError;
   String? _passwordError;
   String? _formMessage;
 
   @override
   void dispose() {
-    _email.dispose();
+    _identifier.dispose();
     _password.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    final email = _email.text.trim();
+    final identifier = _identifier.text.trim();
     final password = _password.text;
-    final demoFail = password == 'salah';
     setState(() {
-      _emailError = !email.contains('@') || !email.contains('.')
-          ? 'Format email belum benar.'
-          : null;
-      _passwordError = !demoFail && password.length < 8
-          ? 'Password minimal 8 karakter.'
-          : null;
+      _identifierError =
+          identifier.isEmpty ? 'Email atau callsign wajib diisi.' : null;
+      _passwordError = password.isEmpty
+          ? 'Password wajib diisi.'
+          : (password.length < 8 ? 'Password minimal 8 karakter.' : null);
       _formMessage = null;
     });
-    if (_emailError != null || _passwordError != null) return;
+    if (_identifierError != null || _passwordError != null) return;
 
     setState(() => _loading = true);
-    await Future.delayed(const Duration(milliseconds: 650));
-    if (!mounted) return;
-
-    if (demoFail) {
+    try {
+      await ref
+          .read(authControllerProvider.notifier)
+          .login(identifier, password);
+      // Router mengarahkan ke /home setelah state menjadi Authenticated.
+    } on ApiException catch (error) {
+      if (!mounted) return;
       setState(() {
-        _loading = false;
-        _formMessage = 'Email atau password salah. Coba lagi.';
+        _identifierError = error.fieldErrors['identifier'];
+        _passwordError = error.fieldErrors['password'];
+        _formMessage = error.message;
       });
-      return;
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-
-    await Store.saveToken('demo-sanctum-token');
-    ref.read(appStateProvider.notifier).setUser(email: email);
-    authGate.set(true);
-    if (mounted) context.go('/home');
   }
 
   @override
   Widget build(BuildContext context) {
     final c = Clay.of(context);
+    final authState = ref.watch(authControllerProvider).value;
+    final message = _formMessage ??
+        (authState is AuthUnauthenticated ? authState.message : null);
+
     return ClayScaffold(
       child: ListView(
         padding: const EdgeInsets.symmetric(horizontal: S.gutter, vertical: S.md),
@@ -92,13 +95,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ),
           const SizedBox(height: S.lg),
           ClayField(
-            label: 'Alamat email',
-            controller: _email,
-            hint: 'nama@kampus.ac.id',
+            label: 'Email atau callsign',
+            controller: _identifier,
+            hint: 'nama@kampus.ac.id atau CALLSIGN',
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
-            helper: 'Email kampus yang terdaftar di web.',
-            error: _emailError,
+            helper: 'Satu akun untuk web dan mobile.',
+            error: _identifierError,
           ),
           const SizedBox(height: S.md),
           ClayField(
@@ -107,7 +110,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             hint: '8 karakter atau lebih',
             obscure: _obscure,
             textInputAction: TextInputAction.done,
-            helper: 'Token akses 15 menit, refresh token 7 hari.',
+            helper: 'Minimal 8 karakter.',
             error: _passwordError,
             trailing: IconButton(
               onPressed: () => setState(() => _obscure = !_obscure),
@@ -122,15 +125,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             loading: _loading,
             onPressed: _loading ? null : _submit,
           ),
-          if (_formMessage != null) ...[
+          if (message != null) ...[
             const SizedBox(height: S.sm),
-            Text(_formMessage!.toUpperCase(), style: AppText.label(10, c.dangerText)),
+            Text(message.toUpperCase(), style: AppText.label(10, c.dangerText)),
           ],
-          const SizedBox(height: S.xs),
-          Text(
-            'Demo prototipe: password "salah" memicu error kredensial dari server.',
-            style: AppText.label(9, c.muted),
-          ),
           const SizedBox(height: S.lg),
           const ClayDivider(ornament: '◆'),
           const SizedBox(height: S.lg),
@@ -141,7 +139,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             onPressed: () => context.go('/register'),
           ),
           const SizedBox(height: S.lg),
-          Text('Sesi berakhir setelah 7 hari · Login biometrik tidak disediakan', style: AppText.label(9, c.muted)),
+          Text('Sesi tersimpan di perangkat ini. Login ulang diminta bila sesi berakhir', style: AppText.label(9, c.muted)),
         ],
       ),
     );
