@@ -49,3 +49,54 @@ class ApiError extends StatelessWidget {
     ),
   );
 }
+
+/// Banner data dari cache saat refresh jaringan gagal (PRD-06).
+class StaleBanner extends StatelessWidget {
+  const StaleBanner({super.key, required this.cachedAt, this.onRetry});
+
+  final DateTime cachedAt;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clay.of(context);
+    final local = cachedAt.toLocal();
+    final time =
+        '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')} '
+        '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: S.sm),
+      padding: const EdgeInsets.symmetric(horizontal: S.sm, vertical: S.xs),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(Clay.danger.withValues(alpha: .1), c.surface),
+        border: Border.all(color: Clay.danger, width: 2),
+        borderRadius: BorderRadius.circular(R.pill),
+      ),
+      child: Row(
+        children: [
+          Mascot(Mascots.alert, width: 26, height: 24),
+          const SizedBox(width: S.xs),
+          Expanded(
+            child: Text(
+              'DATA MUNGKIN TIDAK TERBARU · CACHE $time',
+              style: AppText.label(9, c.dangerText),
+            ),
+          ),
+          if (onRetry != null)
+            GestureDetector(
+              onTap: onRetry,
+              behavior: HitTestBehavior.opaque,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Text(
+                  'COBA LAGI',
+                  style: AppText.label(9, c.signal),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

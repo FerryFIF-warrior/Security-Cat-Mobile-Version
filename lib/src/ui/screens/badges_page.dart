@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/api_exception.dart';
 import '../../core/theme/clay.dart';
-import '../../data/app_state.dart';
+import '../../data/controllers/content_controllers.dart';
 import '../../data/models.dart';
+import '../widgets/api_states.dart';
 import '../widgets/clay_widgets.dart';
 
 class BadgesPage extends ConsumerWidget {
@@ -35,16 +37,6 @@ class BadgesPage extends ConsumerWidget {
               Text(badge.name, style: AppText.head(18, c.ink)),
               const SizedBox(height: S.xs),
               Text(badge.trigger, style: AppText.body(13, c.muted)),
-              const SizedBox(height: S.md),
-              ClayDivider(),
-              const SizedBox(height: S.sm),
-              Row(
-                children: [
-                  Text('DIRAIH', style: AppText.label(9, c.muted)),
-                  const Spacer(),
-                  Text(badge.earnedOn ?? '—', style: AppText.label(10, c.ink)),
-                ],
-              ),
               const SizedBox(height: S.lg),
               ClayButton(
                 'TUTUP',
@@ -62,10 +54,11 @@ class BadgesPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(appStateProvider);
+    final async = ref.watch(badgesProvider);
     final c = Clay.of(context);
-    final earned = state.badges.where((b) => b.earned).toList();
-    final locked = state.badges.where((b) => !b.earned).toList();
+    final badges = async.value?.data ?? const <BadgeItem>[];
+    final earned = badges.where((b) => b.earned).toList();
+    final locked = badges.where((b) => !b.earned).toList();
 
     return ClayScaffold(
       child: ListView(
@@ -77,32 +70,57 @@ class BadgesPage extends ConsumerWidget {
           const SizedBox(height: S.sm),
           Text('Badge Collection', style: AppText.head(22, c.ink)),
           const SizedBox(height: S.xs),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                '${earned.length.toString().padLeft(2, '0')}/${state.badges.length}',
-                style: AppText.display(18, c.ink),
-              ),
-              const SizedBox(width: S.xs),
-              Text('DIRAIH', style: AppText.label(9, c.muted)),
+          if (async.value?.stale == true)
+            StaleBanner(
+              cachedAt: async.value!.cachedAt,
+              onRetry: () => ref.invalidate(badgesProvider),
+            ),
+          if (async.isLoading && badges.isEmpty)
+            const ApiLoading(label: 'Memuat badge')
+          else if (async.hasError && badges.isEmpty)
+            ApiError(
+              message: async.error is ApiException
+                  ? (async.error as ApiException).message
+                  : 'Server tidak bisa dihubungi. Coba lagi.',
+              onRetry: () => ref.invalidate(badgesProvider),
+            )
+          else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  '${earned.length.toString().padLeft(2, '0')}/${badges.length}',
+                  style: AppText.display(18, c.ink),
+                ),
+                const SizedBox(width: S.xs),
+                Text('DIRAIH', style: AppText.label(9, c.muted)),
+              ],
+            ),
+            const SizedBox(height: S.sm),
+            SegmentedBar(
+              value: badges.isEmpty ? 0 : earned.length / badges.length,
+              segments: badges.isEmpty ? 1 : badges.length,
+              color: Clay.accent3,
+            ),
+            if (badges.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: S.lg),
+                child: EmptyState(
+                  body: 'Belum ada badge di server. Coba muat ulang nanti.',
+                ),
+              )
+            else ...[
+              const SizedBox(height: S.lg),
+              const SectionHead('Diraih'),
+              const SizedBox(height: S.xs),
+              _BadgeGrid(badges: earned, onTap: (b) => _detail(context, b)),
+              const SizedBox(height: S.lg),
+              SectionHead('Terkunci', trailing: '${locked.length} LAGI'),
+              const SizedBox(height: S.xs),
+              _BadgeGrid(badges: locked),
             ],
-          ),
-          const SizedBox(height: S.sm),
-          SegmentedBar(
-            value: earned.length / state.badges.length,
-            segments: state.badges.length,
-            color: Clay.accent3,
-          ),
-          const SizedBox(height: S.lg),
-          const SectionHead('Diraih'),
-          const SizedBox(height: S.xs),
-          _BadgeGrid(badges: earned, onTap: (b) => _detail(context, b)),
-          const SizedBox(height: S.lg),
-          SectionHead('Terkunci', trailing: '${locked.length} LAGI'),
-          const SizedBox(height: S.xs),
-          _BadgeGrid(badges: locked),
+          ],
           const SizedBox(height: S.md),
           ClayCard(
             child: Row(
@@ -117,7 +135,7 @@ class BadgesPage extends ConsumerWidget {
                       Text('BADGE TERKUNCI TETAP BISA DILIHAT', style: AppText.label(10, c.ink)),
                       const SizedBox(height: S.xxs),
                       Text(
-                        'Ketuk badge berwarna untuk melihat syarat dan tanggal diraih. Badge abu-abu belum terbuka.',
+                        'Badge berasal dari progres web Security Cat. Ketuk badge berwarna untuk melihat syaratnya.',
                         style: AppText.body(12.5, c.muted),
                       ),
                     ],
@@ -147,6 +165,9 @@ class _BadgeGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (badges.isEmpty) {
+      return const EmptyState(body: 'Belum ada badge di bagian ini.');
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = (constraints.maxWidth - S.xs * 2) / 3;

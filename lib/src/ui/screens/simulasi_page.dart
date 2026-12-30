@@ -4,10 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/theme/clay.dart';
-import '../../data/app_state.dart';
 import '../../data/controllers/content_controllers.dart';
 import '../../data/models.dart';
 import '../../data/repositories/simulation_repository.dart';
+import '../../data/seed.dart';
 import '../widgets/api_states.dart';
 import '../widgets/clay_widgets.dart';
 
@@ -20,22 +20,23 @@ class SimulasiPage extends ConsumerStatefulWidget {
 
 class _SimulasiPageState extends ConsumerState<SimulasiPage> {
   Difficulty? _filter;
+  final _sims = Seed.sims();
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(appStateProvider);
     final async = ref.watch(simulationProgressProvider);
-    final progress = async.value ?? const <String, SimulationProgress>{};
+    final progress = async.value?.data ?? const <String, SimulationProgress>{};
     final c = Clay.of(context);
 
     SimulationProgress progressOf(SimInfo sim) =>
         progress[SimulationRepository.canonicalKey(sim.key)] ??
         const SimulationProgress();
 
-    final done = state.sims.where((s) => progressOf(s).percent >= 100).length;
-    final visible = state.sims
+    final done = _sims.where((s) => progressOf(s).percent >= 100).length;
+    final visible = _sims
         .where((s) => _filter == null || s.difficulty == _filter)
         .toList();
+    final noData = async.hasError && async.value == null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(S.gutter, S.md, S.gutter, S.lg),
@@ -43,15 +44,20 @@ class _SimulasiPageState extends ConsumerState<SimulasiPage> {
         ScreenHead(
           chip: 'FR-04 · SIMULASI',
           title: 'Simulasi',
-          subtitle: async.isLoading
+          subtitle: async.isLoading && async.value == null
               ? 'Memuat progres dari server...'
-              : '$done dari ${state.sims.length} simulator selesai',
+              : '$done dari ${_sims.length} simulator selesai',
           trailing: Mascot(Mascots.running, width: 52, height: 48),
         ),
         const SizedBox(height: S.md),
+        if (async.value?.stale == true)
+          StaleBanner(
+            cachedAt: async.value!.cachedAt,
+            onRetry: () => ref.read(simulationProgressProvider.notifier).reload(),
+          ),
         SegmentedBar(
-          value: state.sims.isEmpty ? 0 : done / state.sims.length,
-          segments: state.sims.isEmpty ? 1 : state.sims.length,
+          value: _sims.isEmpty ? 0 : done / _sims.length,
+          segments: _sims.isEmpty ? 1 : _sims.length,
         ),
         const SizedBox(height: S.lg),
         Text('TINGKAT KESULITAN', style: AppText.label(10, c.muted)),
@@ -80,12 +86,12 @@ class _SimulasiPageState extends ConsumerState<SimulasiPage> {
           trailing: '${visible.length} SIMULATOR',
         ),
         const SizedBox(height: S.xs),
-        if (async.hasError)
+        if (noData)
           ApiError(
             message: async.error is ApiException
                 ? (async.error as ApiException).message
                 : 'Server tidak bisa dihubungi. Coba lagi.',
-            onRetry: () => ref.invalidate(simulationProgressProvider),
+            onRetry: () => ref.read(simulationProgressProvider.notifier).reload(),
           )
         else if (visible.isEmpty)
           EmptyState(

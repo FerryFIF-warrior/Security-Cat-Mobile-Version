@@ -25,6 +25,13 @@ class AiTutor {
     final q = prompt.toLowerCase();
 
     SourceRef ref(String id) {
+      if (modules.isEmpty) {
+        return const SourceRef(
+          title: 'Materi',
+          excerpt: 'Materi belum tersimpan di perangkat.',
+          moduleId: '',
+        );
+      }
       final m = modules.firstWhere((m) => m.id == id, orElse: () => modules.first);
       return SourceRef(
         title: m.title,

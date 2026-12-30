@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/api_exception.dart';
 import '../../core/theme/clay.dart';
-import '../../data/app_state.dart';
+import '../../data/controllers/content_controllers.dart';
 import '../../data/models.dart';
+import '../../data/repositories/simulation_repository.dart';
+import '../../data/seed.dart';
+import '../widgets/api_states.dart';
 import '../widgets/clay_widgets.dart';
 
 class ProgressPage extends ConsumerWidget {
@@ -12,8 +16,36 @@ class ProgressPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(appStateProvider);
+    final modulesAsync = ref.watch(modulesProvider(null));
+    final simsAsync = ref.watch(simulationProgressProvider);
     final c = Clay.of(context);
+
+    final modules = modulesAsync.value?.data ?? const <LearningModule>[];
+    final progress =
+        simsAsync.value?.data ?? const <String, SimulationProgress>{};
+    final simCatalog = Seed.sims();
+
+    int percentOf(SimInfo s) =>
+        progress[SimulationRepository.canonicalKey(s.key)]?.percent ?? 0;
+    String simNote(SimInfo s) {
+      final p = progress[SimulationRepository.canonicalKey(s.key)];
+      if (p == null || p.attempts == 0) return 'Belum dimainkan';
+      if (p.percent >= 100) return 'Selesai';
+      return 'Best ${p.bestScore}/${p.maxScore}';
+    }
+
+    final modulesDone = modules.where((m) => m.done).length;
+    final simsDone = simCatalog.where((s) => percentOf(s) >= 100).length;
+    final avgPercent = simCatalog.isEmpty
+        ? 0
+        : (simCatalog.fold<int>(0, (sum, s) => sum + percentOf(s)) /
+                  simCatalog.length)
+              .round();
+    final staleAt = _staleAt([
+      modulesAsync.value?.stale == true ? modulesAsync.value!.cachedAt : null,
+      simsAsync.value?.stale == true ? simsAsync.value!.cachedAt : null,
+    ]);
+    final error = modulesAsync.error ?? simsAsync.error;
 
     return ClayScaffold(
       child: ListView(
@@ -25,47 +57,80 @@ class ProgressPage extends ConsumerWidget {
           const SizedBox(height: S.sm),
           Text('Progress', style: AppText.head(22, c.ink)),
           const SizedBox(height: 2),
-          Text(
-            '${state.modulesDone} dari ${state.modules.length} modul · ${state.simsDone} dari ${state.sims.length} simulator',
-            style: AppText.label(9, c.muted),
-          ),
-          const SizedBox(height: S.md),
-          SegmentedBar(value: state.simsDone / state.sims.length, segments: state.sims.length),
-          const SizedBox(height: S.lg),
-          SectionHead('Modul', trailing: '${(state.modulesDone / state.modules.length * 100).round()}%'),
-          const SizedBox(height: S.xs),
-          for (final m in state.modules)
+          if (staleAt != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: S.md),
-              child: _Row(
-                title: m.title,
-                difficulty: m.difficulty,
-                percent: m.percent,
-                success: m.done,
-                note: m.done ? '✓ Selesai' : (m.readProgress > 0 ? 'Sedang dibaca' : 'Belum dibuka'),
+              padding: const EdgeInsets.only(top: S.xs),
+              child: StaleBanner(
+                cachedAt: staleAt,
+                onRetry: () {
+                  ref.invalidate(modulesProvider(null));
+                  ref.invalidate(simulationProgressProvider);
+                },
               ),
             ),
-          const SizedBox(height: S.xs),
-          ClayDivider(),
-          const SizedBox(height: S.md),
-          SectionHead(
-            'Simulasi',
-            trailing: '${(state.sims.fold<int>(0, (a, s) => a + s.progress) / state.sims.length).round()}%',
-          ),
-          const SizedBox(height: S.xs),
-          for (final sim in state.sims)
-            Padding(
-              padding: const EdgeInsets.only(bottom: S.md),
-              child: _Row(
-                title: sim.title,
-                difficulty: sim.difficulty,
-                percent: sim.progress,
-                success: sim.progress >= 100,
-                note: sim.best != null
-                    ? 'Best ${sim.best}'
-                    : (sim.progress > 0 ? 'Sedang dimainkan' : 'Belum dimainkan'),
-              ),
+          if (error != null && modules.isEmpty && progress.isEmpty)
+            ApiError(
+              message: error is ApiException
+                  ? error.message
+                  : 'Server tidak bisa dihubungi. Coba lagi.',
+              onRetry: () {
+                ref.invalidate(modulesProvider(null));
+                ref.invalidate(simulationProgressProvider);
+              },
+            )
+          else ...[
+            Text(
+              '$modulesDone dari ${modules.length} modul · $simsDone dari ${simCatalog.length} simulator',
+              style: AppText.label(9, c.muted),
             ),
+            const SizedBox(height: S.md),
+            SegmentedBar(
+              value: simCatalog.isEmpty ? 0 : simsDone / simCatalog.length,
+              segments: simCatalog.isEmpty ? 1 : simCatalog.length,
+            ),
+            const SizedBox(height: S.lg),
+            SectionHead(
+              'Modul',
+              trailing: modules.isEmpty
+                  ? '—'
+                  : '${(modulesDone / modules.length * 100).round()}%',
+            ),
+            const SizedBox(height: S.xs),
+            if (modules.isEmpty)
+              const EmptyState(body: 'Belum ada modul dari server.')
+            else
+              for (final m in modules)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: S.md),
+                  child: _Row(
+                    title: m.title,
+                    difficulty: m.difficulty,
+                    percent: m.percent,
+                    success: m.done,
+                    note: m.done
+                        ? '✓ Selesai'
+                        : (m.readProgress > 0
+                              ? 'Sedang dibaca'
+                              : 'Belum dibuka'),
+                  ),
+                ),
+            const SizedBox(height: S.xs),
+            ClayDivider(),
+            const SizedBox(height: S.md),
+            SectionHead('Simulasi', trailing: '$avgPercent%'),
+            const SizedBox(height: S.xs),
+            for (final sim in simCatalog)
+              Padding(
+                padding: const EdgeInsets.only(bottom: S.md),
+                child: _Row(
+                  title: sim.title,
+                  difficulty: sim.difficulty,
+                  percent: percentOf(sim),
+                  success: percentOf(sim) >= 100,
+                  note: simNote(sim),
+                ),
+              ),
+          ],
           const SizedBox(height: S.xs),
           ClayCard(
             accent: true,
@@ -81,8 +146,8 @@ class ProgressPage extends ConsumerWidget {
                       Text('LANGKAH BERIKUTNYA', style: AppText.label(10, c.ink)),
                       const SizedBox(height: S.xxs),
                       Text(
-                        state.modulesDone < 3
-                            ? 'Selesaikan tiga modul Beginner untuk membuka badge Bookworm.'
+                        modulesDone < 3
+                            ? 'Selesaikan tiga modul Beginner di web untuk membuka badge Beginner.'
                             : 'Lanjutkan modul level Intermediate, lalu coba simulator Auth Attack.',
                         style: AppText.body(12.5, c.muted),
                       ),
@@ -104,6 +169,13 @@ class ProgressPage extends ConsumerWidget {
       ),
     );
   }
+}
+
+DateTime? _staleAt(List<DateTime?> values) {
+  final present = values.whereType<DateTime>().toList();
+  if (present.isEmpty) return null;
+  present.sort();
+  return present.first;
 }
 
 class _Row extends StatelessWidget {

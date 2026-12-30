@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:security_cat_mobile/src/core/api/api_exception.dart';
 import 'package:security_cat_mobile/src/core/theme/clay.dart';
+import 'package:security_cat_mobile/src/data/controllers/auth_controller.dart';
 import 'package:security_cat_mobile/src/data/controllers/chat_controllers.dart';
 import 'package:security_cat_mobile/src/data/models.dart';
 import 'package:security_cat_mobile/src/data/repositories/chat_repository.dart';
@@ -97,7 +98,11 @@ class _MissingSessionRepo extends FakeChatRepository {
 }
 
 Widget _app(FakeChatRepository repo, {String sessionId = '7'}) => ProviderScope(
-  overrides: [chatRepositoryProvider.overrideWithValue(repo)],
+  overrides: [
+    chatRepositoryProvider.overrideWithValue(repo),
+    // Chat hanya tersedia untuk user yang login (PRD-06).
+    activeUserIdProvider.overrideWithValue(1),
+  ],
   child: MaterialApp(
     theme: buildClayTheme(Brightness.light),
     home: ChatRoomPage(sessionId: sessionId),

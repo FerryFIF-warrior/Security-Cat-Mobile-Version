@@ -30,7 +30,8 @@ class _MateriPageState extends ConsumerState<MateriPage> {
   Widget build(BuildContext context) {
     final c = Clay.of(context);
     final async = ref.watch(modulesProvider(_filter));
-    final modules = async.value ?? const <LearningModule>[];
+    final modules = async.value?.data ?? const <LearningModule>[];
+    final stale = async.value?.stale == true ? async.value : null;
     final done = modules.where((m) => m.done).length;
 
     final query = _search.text.trim().toLowerCase();
@@ -52,6 +53,12 @@ class _MateriPageState extends ConsumerState<MateriPage> {
           trailing: Mascot(Mascots.walking, width: 52, height: 48),
         ),
         const SizedBox(height: S.md),
+        if (stale != null)
+          StaleBanner(
+            cachedAt: stale.cachedAt,
+            onRetry: () =>
+                ref.read(modulesProvider(_filter).notifier).reload(),
+          ),
         SegmentedBar(
           value: modules.isEmpty ? 0 : done / modules.length,
           segments: modules.isEmpty ? 1 : modules.length,
@@ -90,10 +97,11 @@ class _MateriPageState extends ConsumerState<MateriPage> {
         const SizedBox(height: S.xs),
         if (async.isLoading)
           const ApiLoading(label: 'Memuat modul')
-        else if (async.hasError)
+        else if (async.hasError && modules.isEmpty)
           ApiError(
             message: _messageOf(async.error),
-            onRetry: () => ref.invalidate(modulesProvider(_filter)),
+            onRetry: () =>
+                ref.read(modulesProvider(_filter).notifier).reload(),
           )
         else if (visible.isEmpty)
           EmptyState(

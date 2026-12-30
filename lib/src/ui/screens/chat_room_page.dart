@@ -5,7 +5,9 @@ import 'package:go_router/go_router.dart';
 import '../../core/ai_tutor.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/theme/clay.dart';
+import '../../data/controllers/auth_controller.dart';
 import '../../data/controllers/chat_controllers.dart';
+import '../../data/controllers/content_controllers.dart';
 import '../../data/models.dart';
 import '../../data/seed.dart';
 import '../widgets/api_states.dart';
@@ -103,7 +105,14 @@ class _ChatRoomPageState extends ConsumerState<ChatRoomPage> {
     } on ApiException catch (error) {
       if (!mounted) return;
       if (error.offline) {
-        final reply = AiTutor.reply(text, Seed.modules());
+        final cached = cachedModulesForOffline(
+          ref.read(activeUserIdProvider),
+        );
+        // Cache modul server dulu; seed hanya fallback fixture bila belum ada cache.
+        final reply = AiTutor.reply(
+          text,
+          cached.isEmpty ? Seed.modules() : cached,
+        );
         final now = DateTime.now();
         final base = _currentMessages(id);
         setState(() {

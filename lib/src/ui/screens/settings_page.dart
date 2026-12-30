@@ -1,10 +1,12 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/clay.dart';
 import '../../data/app_state.dart';
 import '../../data/controllers/auth_controller.dart';
+import '../../data/controllers/chat_controllers.dart';
+import '../../data/controllers/content_controllers.dart';
 import '../widgets/clay_widgets.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
@@ -27,7 +29,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       confirmLabel: 'HAPUS CACHE',
     );
     if (!ok || !mounted) return;
-    ref.read(appStateProvider.notifier).clearCache();
+    await Store.clearAllCache();
+    if (!mounted) return;
+    // Provider memegang salinan memori; buang supaya layar kembali ke server.
+    ref.invalidate(modulesProvider);
+    ref.invalidate(moduleDetailProvider);
+    ref.invalidate(simulationProgressProvider);
+    ref.invalidate(badgesProvider);
+    ref.invalidate(chatSessionsProvider);
+    ref.read(authControllerProvider.notifier).refreshProgression();
     setState(() => _cacheCleared = true);
   }
 
@@ -47,7 +57,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(appStateProvider);
+    final notifications = ref.watch(notificationsProvider);
     final mode = ref.watch(themeModeProvider);
     final c = Clay.of(context);
 
@@ -83,16 +93,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            state.notifications ? 'AKTIF' : 'NONAKTIF',
+                            notifications ? 'AKTIF' : 'NONAKTIF',
                             style: AppText.label(9, c.muted),
                           ),
                         ],
                       ),
                     ),
                     _ClaySwitch(
-                      value: state.notifications,
+                      value: notifications,
                       onChanged: (value) =>
-                          ref.read(appStateProvider.notifier).setNotifications(value),
+                          ref.read(notificationsProvider.notifier).set(value),
                     ),
                   ],
                 ),
@@ -170,7 +180,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            _cacheCleared ? 'CACHE DIBERSIHKAN' : 'CACHE 24 MB',
+                            _cacheCleared ? 'CACHE DIBERSIHKAN' : 'CACHE TERSIMPAN DI PERANGKAT',
                             style: AppText.label(9, _cacheCleared ? c.successText : c.muted),
                           ),
                         ],

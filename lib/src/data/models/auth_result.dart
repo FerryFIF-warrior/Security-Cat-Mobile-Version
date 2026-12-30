@@ -33,4 +33,9 @@ class MeResult {
       (json['progression'] as Map?)?.cast<String, dynamic>() ?? const {},
     ),
   );
+
+  Map<String, dynamic> toJson() => {
+    'user': user.toJson(),
+    'progression': progression.toJson(),
+  };
 }

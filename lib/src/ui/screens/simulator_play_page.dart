@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/clay.dart';
-import '../../data/app_state.dart';
+import '../../data/seed.dart';
 import '../../data/models.dart';
 import '../widgets/clay_widgets.dart';
 
@@ -67,10 +67,9 @@ class _SimulatorPlayPageState extends ConsumerState<SimulatorPlayPage> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(appStateProvider);
-    final sim = state.sims.firstWhere(
+    final sim = Seed.sims().firstWhere(
       (s) => s.key == widget.sim,
-      orElse: () => state.sims.first,
+      orElse: () => Seed.sims().first,
     );
 
     final child = switch (widget.sim) {

@@ -76,6 +76,7 @@ class _MateriDetailPageState extends ConsumerState<MateriDetailPage> {
         _message = 'Materi ditandai selesai. Membaca modul tidak menambah XP.';
       });
       ref.invalidate(modulesProvider);
+      ref.invalidate(moduleDetailProvider(_id));
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -103,9 +104,9 @@ class _MateriDetailPageState extends ConsumerState<MateriDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    // Nilai awal progres diambil sekali dari server, bukan ditimpa tiap build.
+    // Nilai awal progres diambil sekali dari cache/server, bukan ditimpa tiap build.
     ref.listen(moduleDetailProvider(_id), (previous, next) {
-      final module = next.value;
+      final module = next.value?.data;
       if (module == null || _seeded) return;
       _seeded = true;
       setState(() {
@@ -115,23 +116,46 @@ class _MateriDetailPageState extends ConsumerState<MateriDetailPage> {
     });
 
     final async = ref.watch(moduleDetailProvider(_id));
+    final cached = async.value?.data;
+    final stale = async.value?.stale == true ? async.value : null;
 
     return ClayScaffold(
-      child: async.when(
-        loading: () => const Center(child: ApiLoading(label: 'Memuat materi')),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(S.gutter),
-            child: ApiError(
-              message: error is ApiException
-                  ? error.message
-                  : 'Server tidak bisa dihubungi. Coba lagi.',
-              onRetry: () => ref.invalidate(moduleDetailProvider(_id)),
+      child: cached != null
+          ? Column(
+              children: [
+                if (stale != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      S.gutter,
+                      S.sm,
+                      S.gutter,
+                      0,
+                    ),
+                    child: StaleBanner(
+                      cachedAt: stale.cachedAt,
+                      onRetry: () => ref
+                          .read(moduleDetailProvider(_id).notifier)
+                          .reload(),
+                    ),
+                  ),
+                Expanded(child: _body(context, cached)),
+              ],
+            )
+          : async.isLoading
+          ? const Center(child: ApiLoading(label: 'Memuat materi'))
+          : Center(
+              child: Padding(
+                padding: const EdgeInsets.all(S.gutter),
+                child: ApiError(
+                  message: async.error is ApiException
+                      ? (async.error as ApiException).message
+                      : 'Server tidak bisa dihubungi. Coba lagi.',
+                  onRetry: () => ref
+                      .read(moduleDetailProvider(_id).notifier)
+                      .reload(),
+                ),
+              ),
             ),
-          ),
-        ),
-        data: (module) => _body(context, module),
-      ),
     );
   }
 

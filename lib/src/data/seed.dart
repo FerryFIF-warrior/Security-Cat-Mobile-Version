@@ -1,13 +1,8 @@
-import 'models.dart';
+﻿import 'models.dart';
 
 /// Bundled prototype content. The Laravel API in PRD §5.2 serves the same shapes;
 /// replace these getters with Dio calls when the backend is reachable.
 class Seed {
-  static Profile profile() =>
-      Profile(name: 'Rinjani', email: 'rinjani@kampus.ac.id', totalXp: 3250);
-
-  static final DateTime _now = DateTime.now();
-
   static List<LearningModule> modules() => [
     LearningModule(
       id: 'm01',
@@ -244,8 +239,6 @@ class Seed {
         'Link shortener — ketik alamat situs sendiri, jangan lewat tautan email.',
       ],
       notifMission: 'Semua email, domain, dan tautan di sini fiktif. Tidak ada yang bisa diklik.',
-      progress: 100,
-      best: 90,
     ),
     SimInfo(
       key: 'bruteforce',
@@ -266,8 +259,6 @@ class Seed {
         'Rate limit melengkapi password kuat dan MFA, bukan menggantikannya.',
       ],
       notifMission: 'Kredensial di layar ini fiktif. Tidak ada sistem nyata yang dihubungi.',
-      progress: 66,
-      best: 70,
     ),
     SimInfo(
       key: 'sqli',
@@ -288,8 +279,6 @@ class Seed {
         'Validasi karakter saja tidak cukup untuk menutup celah.',
       ],
       notifMission: 'Semua query adalah teks statis. Tidak ada eksekusi SQL nyata.',
-      progress: 33,
-      best: 100,
     ),
     SimInfo(
       key: 'authattack',
@@ -310,29 +299,6 @@ class Seed {
         'Sesi yang terikat perangkat mempersulit pemakaian ulang token curian.',
       ],
       notifMission: 'Panel hanya menampilkan status alur. Tidak ada token atau cookie sungguhan.',
-      progress: 0,
     ),
-  ];
-
-  static List<BadgeItem> badges() => [
-    BadgeItem(name: 'Rookie', glyph: '★', trigger: 'Selesaikan simulator pertama kali.', shortTrigger: 'Simulator pertama', earned: true, earnedOn: '6 November 2026'),
-    BadgeItem(name: 'Bookworm', glyph: '✦', trigger: 'Selesaikan tiga modul materi.', shortTrigger: 'Tiga modul selesai', earned: true, earnedOn: '6 November 2026'),
-    BadgeItem(name: 'Trial Run', glyph: '◆', trigger: 'Coba keempat simulator, meski belum selesai.', shortTrigger: 'Empat simulator dicoba', lime: true, earned: true, earnedOn: '7 November 2026'),
-    BadgeItem(name: 'Streak 3', glyph: '▲', trigger: 'Belajar tiga hari berturut-turut.', shortTrigger: 'Tiga hari beruntun', earned: true, earnedOn: '7 November 2026'),
-    BadgeItem(name: 'Curious', glyph: '●', trigger: 'Kirim sepuluh pertanyaan ke AI Tutor.', shortTrigger: 'Sepuluh pertanyaan', earned: true, earnedOn: '8 November 2026'),
-    BadgeItem(name: 'Guardian', glyph: '✚', trigger: 'Selesaikan satu simulasi tanpa jawaban salah.', shortTrigger: 'Tanpa salah sekali', lime: true, earned: true, earnedOn: '8 November 2026'),
-    BadgeItem(name: 'Level 10', glyph: '', trigger: 'Capai level 10.', shortTrigger: 'Capai level 10'),
-    BadgeItem(name: 'Perfectionist', glyph: '', trigger: 'Skor 100 di tiga simulator.', shortTrigger: 'Skor 100 di tiga simulator'),
-    BadgeItem(name: 'Marathon', glyph: '', trigger: 'Baca delapan modul.', shortTrigger: 'Baca delapan modul'),
-    BadgeItem(name: 'Night Owl', glyph: '', trigger: 'Belajar lewat tengah malam.', shortTrigger: 'Belajar lewat tengah malam'),
-    BadgeItem(name: 'Master', glyph: '', trigger: 'Capai rank Master.', shortTrigger: 'Capai rank Master'),
-    BadgeItem(name: 'Collector', glyph: '', trigger: 'Kumpulkan semua badge.', shortTrigger: 'Kumpulkan semua badge'),
-  ];
-
-
-  static List<ActivityItem> activities() => [
-    ActivityItem(text: 'Simulasi Phishing selesai · +90 XP', time: _now.subtract(const Duration(hours: 2)), kind: ActivityKind.simulation),
-    ActivityItem(text: 'Materi: Dasar SQL Injection', time: _now.subtract(const Duration(days: 1, hours: 4)), kind: ActivityKind.material),
-    ActivityItem(text: 'Tanya AI: cara kerja MFA', time: _now.subtract(const Duration(days: 4)), kind: ActivityKind.chat),
   ];
 }

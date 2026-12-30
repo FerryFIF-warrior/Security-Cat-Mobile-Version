@@ -86,6 +86,70 @@ class LearningModule {
 
   bool get done => markedDone || readProgress >= 100;
   int get percent => markedDone ? 100 : readProgress;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'number': number,
+    'title': title,
+    'summary': summary,
+    'difficulty': difficulty.key,
+    'minutes': minutes,
+    'read_progress': readProgress,
+    'completed': markedDone,
+    'sections': [
+      for (final s in sections)
+        {
+          'heading': s.heading,
+          'paragraphs': s.paragraphs,
+          'code': s.code == null
+              ? null
+              : {
+                  'title': s.code!.title,
+                  'code': s.code!.code,
+                  'safe': s.code!.safe,
+                },
+          'steps': [
+            for (final step in s.steps)
+              {'title': step.title, 'body': step.body},
+          ],
+        },
+    ],
+  };
+
+  /// Hanya dipakai untuk cache offline, bukan pengganti parser
+  /// server di `ModuleRepository`.
+  factory LearningModule.fromCache(Map<String, dynamic> json) => LearningModule(
+    id: '${json['id']}',
+    number: (json['number'] as num?)?.toInt() ?? 0,
+    title: json['title'] as String? ?? 'Materi',
+    summary: json['summary'] as String? ?? '',
+    difficulty: DifficultyX.parse(json['difficulty'] as String?),
+    minutes: (json['minutes'] as num?)?.toInt(),
+    sections: [
+      for (final block in (json['sections'] as List? ?? const []))
+        if (block is Map)
+          ModuleSection(
+            heading: block['heading'] as String?,
+            paragraphs: [
+              for (final p in (block['paragraphs'] as List? ?? const [])) '$p',
+            ],
+            code: block['code'] is Map
+                ? CodeBlock(
+                    title: '${(block['code'] as Map)['title'] ?? 'Kode'}',
+                    code: '${(block['code'] as Map)['code'] ?? ''}',
+                    safe: (block['code'] as Map)['safe'] == true,
+                  )
+                : null,
+            steps: [
+              for (final step in (block['steps'] as List? ?? const []))
+                if (step is Map)
+                  ModuleStep('${step['title'] ?? ''}', '${step['body'] ?? ''}'),
+            ],
+          ),
+    ],
+    readProgress: (json['read_progress'] as num?)?.toInt() ?? 0,
+    markedDone: json['completed'] as bool? ?? false,
+  );
 }
 
 class SimInfo {
@@ -98,10 +162,8 @@ class SimInfo {
   final List<ModuleStep> howTo;
   final List<String> insights;
   final String notifMission;
-  int progress;
-  int? best;
 
-  SimInfo({
+  const SimInfo({
     required this.key,
     required this.title,
     required this.desc,
@@ -111,8 +173,6 @@ class SimInfo {
     required this.howTo,
     required this.insights,
     required this.notifMission,
-    this.progress = 0,
-    this.best,
   });
 }
 
@@ -151,33 +211,47 @@ class SimResult {
   );
 }
 
+/// Badge dari `GET /badges` (hanya kode web: `beginner`, `suhu`).
 class BadgeItem {
+  final String code;
   final String name;
   final String glyph;
   final String trigger;
   final String shortTrigger;
   final bool lime;
-  bool earned;
-  String? earnedOn;
+  final bool earned;
 
-  BadgeItem({
+  const BadgeItem({
+    this.code = '',
     required this.name,
-    required this.glyph,
+    this.glyph = '★',
     required this.trigger,
     required this.shortTrigger,
     this.lime = false,
     this.earned = false,
-    this.earnedOn,
   });
-}
 
-enum ActivityKind { simulation, material, chat }
+  factory BadgeItem.fromJson(Map<String, dynamic> json) {
+    final code = '${json['code'] ?? ''}';
+    final description = '${json['description'] ?? ''}';
+    final earned = json['earned'] == true;
+    return BadgeItem(
+      code: code,
+      name: '${json['name'] ?? code}',
+      glyph: code == 'suhu' ? '✦' : '★',
+      lime: code == 'suhu',
+      trigger: description.isEmpty ? 'Badge web Security Cat.' : description,
+      shortTrigger: description.isEmpty ? 'Badge Security Cat' : description,
+      earned: earned,
+    );
+  }
 
-class ActivityItem {
-  final String text;
-  final DateTime time;
-  final ActivityKind kind;
-  const ActivityItem({required this.text, required this.time, required this.kind});
+  Map<String, dynamic> toJson() => {
+    'code': code,
+    'name': name,
+    'description': trigger,
+    'earned': earned,
+  };
 }
 
 class SourceRef {
@@ -305,32 +379,3 @@ class ChatTurn {
   }
 }
 
-class Profile {
-  String name;
-  String email;
-  int totalXp;
-
-  Profile({required this.name, required this.email, required this.totalXp});
-
-  static const xpPerLevel = 500;
-
-  int get level => totalXp ~/ xpPerLevel + 1;
-  int get xpInLevel => totalXp % xpPerLevel;
-  int get xpForNext => xpPerLevel;
-
-  String get rank => switch (level) {
-    < 5 => 'Novice',
-    < 10 => 'Apprentice',
-    < 15 => 'Adept',
-    < 20 => 'Expert',
-    _ => 'Master',
-  };
-
-  int get rankIndex => switch (level) {
-    < 5 => 1,
-    < 10 => 2,
-    < 15 => 3,
-    < 20 => 4,
-    _ => 5,
-  };
-}

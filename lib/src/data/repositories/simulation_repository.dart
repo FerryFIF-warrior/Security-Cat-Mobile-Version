@@ -51,6 +51,13 @@ class SimulationProgress {
         lastResult: json['last_result'] as String?,
       );
 
+  Map<String, dynamic> toJson() => {
+    'attempts': attempts,
+    'best_score': bestScore,
+    'max_score': maxScore,
+    'last_result': lastResult,
+  };
+
   /// Server tidak menyimpan persentase; progres mobile ditampilkan sebagai
   /// rasio skor terbaik, bukan penyelesaian floor web.
   int get percent =>

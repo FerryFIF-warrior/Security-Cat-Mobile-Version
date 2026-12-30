@@ -22,24 +22,14 @@ void main() {
     expect(reply.sources, isNotEmpty);
   });
 
-  test('level and rank follow total xp', () {
-    final p = Profile(name: 'x', email: 'x@y.z', totalXp: 3250);
-    expect(p.level, 7);
-    expect(p.xpInLevel, 250);
-    expect(p.rank, 'Apprentice');
-    expect(Profile(name: 'x', email: 'x@y.z', totalXp: 0).rank, 'Novice');
-    expect(Profile(name: 'x', email: 'x@y.z', totalXp: 50000).rank, 'Master');
-  });
-
   test('difficulty keys match PRD filter values', () {
     expect(DifficultyX.parse('intermediate'), Difficulty.intermediate);
     expect(DifficultyX.parse(null), Difficulty.beginner);
     expect(Difficulty.advanced.label, 'Advanced');
   });
 
-  test('seed has 8 modules and 4 simulators', () {
+  test('seed hanya berisi katalog materi dan simulator (fixture/fallback)', () {
     expect(Seed.modules().length, 8);
     expect(Seed.sims().length, 4);
-    expect(Seed.badges().where((b) => b.earned).length, 6);
   });
 }
