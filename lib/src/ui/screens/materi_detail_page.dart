@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/theme/clay.dart';
-import '../../data/app_state.dart';
+import '../../data/controllers/chat_controllers.dart';
 import '../../data/controllers/content_controllers.dart';
 import '../../data/models.dart';
 import '../../data/progress_debouncer.dart';
@@ -85,13 +85,20 @@ class _MateriDetailPageState extends ConsumerState<MateriDetailPage> {
     }
   }
 
-  void _askAi(LearningModule module) {
-    final session = ref.read(appStateProvider.notifier).newSession();
+  Future<void> _askAi(LearningModule module) async {
     final prompt =
         'Jelaskan tentang ${module.title} dengan bahasa yang lebih sederhana.';
-    context.push(
-      '/ai/session/${session.id}?prefill=${Uri.encodeComponent(prompt)}',
-    );
+    try {
+      final session = await ref.read(chatRepositoryProvider).createSession();
+      if (!mounted) return;
+      ref.invalidate(chatSessionsProvider);
+      context.push(
+        '/ai/session/${session.id}?prefill=${Uri.encodeComponent(prompt)}',
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _message = error.message);
+    }
   }
 
   @override

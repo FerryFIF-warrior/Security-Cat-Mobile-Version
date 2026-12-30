@@ -1,35 +1,92 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/api_exception.dart';
 import '../../core/theme/clay.dart';
-import '../../data/app_state.dart';
+import '../../data/controllers/chat_controllers.dart';
+import '../../data/models.dart';
+import '../widgets/api_states.dart';
 import '../widgets/clay_widgets.dart';
 
-class AiTutorPage extends ConsumerWidget {
+class AiTutorPage extends ConsumerStatefulWidget {
   const AiTutorPage({super.key});
 
-  Future<void> _delete(
-    BuildContext context,
-    WidgetRef ref,
-    String id,
-    String title,
-  ) async {
+  @override
+  ConsumerState<AiTutorPage> createState() => _AiTutorPageState();
+}
+
+class _AiTutorPageState extends ConsumerState<AiTutorPage> {
+  bool _creating = false;
+  final Set<int> _deleting = {};
+  String? _error;
+
+  Future<void> _newChat() async {
+    if (_creating) return;
+    setState(() {
+      _creating = true;
+      _error = null;
+    });
+    try {
+      final session = await ref.read(chatRepositoryProvider).createSession();
+      if (!mounted) return;
+      setState(() => _creating = false);
+      ref.invalidate(chatSessionsProvider);
+      context.push('/ai/session/${session.id}');
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _creating = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _creating = false;
+        _error = 'Server tidak bisa dihubungi. Coba lagi.';
+      });
+    }
+  }
+
+  Future<void> _delete(ChatSession session) async {
+    if (_deleting.contains(session.id)) return;
     final ok = await showClayDialog(
       context,
       eyebrow: 'D-02 · HAPUS SESI',
       title: 'Hapus sesi ini?',
-      body: 'Tindakan tidak bisa dibatalkan. Sesi "$title" akan hilang dari riwayat.',
+      body:
+          'Tindakan tidak bisa dibatalkan. Sesi "${session.title}" akan hilang dari riwayat.',
       confirmLabel: 'HAPUS',
     );
-    if (ok) ref.read(appStateProvider.notifier).deleteSession(id);
+    if (!ok || !mounted) return;
+    setState(() {
+      _deleting.add(session.id);
+      _error = null;
+    });
+    try {
+      await ref.read(chatRepositoryProvider).deleteSession(session.id);
+      if (!mounted) return;
+      setState(() => _deleting.remove(session.id));
+      ref.invalidate(chatSessionsProvider);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _deleting.remove(session.id);
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _deleting.remove(session.id);
+        _error = 'Server tidak bisa dihubungi. Coba lagi.';
+      });
+    }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(appStateProvider);
+  Widget build(BuildContext context) {
     final c = Clay.of(context);
-    final sessions = state.sessions;
+    final sessions = ref.watch(chatSessionsProvider);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(S.gutter, S.md, S.gutter, S.lg),
@@ -45,79 +102,121 @@ class AiTutorPage extends ConsumerWidget {
           'NEW CHAT',
           prefix: '+',
           block: true,
-          onPressed: () {
-            final session = ref.read(appStateProvider.notifier).newSession();
-            context.push('/ai/session/${session.id}');
-          },
+          loading: _creating,
+          onPressed: _creating ? null : _newChat,
         ),
+        if (_error != null) ...[
+          const SizedBox(height: S.xs),
+          Text(_error!, style: AppText.label(10, c.dangerText)),
+        ],
         const SizedBox(height: S.lg),
-        SectionHead('Riwayat sesi', trailing: '${sessions.length} SESI'),
+        SectionHead(
+          'Riwayat sesi',
+          trailing: sessions.value == null
+              ? null
+              : '${sessions.value!.length} SESI',
+        ),
         const SizedBox(height: S.xs),
-        if (sessions.isEmpty)
-          EmptyState(
-            title: 'No chat yet, Hero!',
-            body: 'Tekan New Chat untuk bertanya soal materi yang sedang kamu baca.',
-            mascot: Mascots.lookingBack,
-          )
-        else
-          for (final session in sessions)
-            Padding(
-              padding: const EdgeInsets.only(bottom: S.xs),
-              child: GestureDetector(
-                onTap: () => context.push('/ai/session/${session.id}'),
-                child: ClayCard(
-                  padding: const EdgeInsets.fromLTRB(S.sm + 2, S.sm, S.xs, S.sm),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(session.title, style: AppText.label(16, c.ink, spacing: .2)),
-                            const SizedBox(height: 2),
-                            Text(
-                              session.lastMessagePreview,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppText.body(12.5, c.muted),
+        sessions.when(
+          loading: () => const ApiLoading(label: 'Memuat sesi'),
+          error: (error, _) => ApiError(
+            message: error is ApiException
+                ? error.message
+                : 'Server tidak bisa dihubungi. Coba lagi.',
+            onRetry: () => ref.invalidate(chatSessionsProvider),
+          ),
+          data: (list) => list.isEmpty
+              ? EmptyState(
+                  title: 'No chat yet, Hero!',
+                  body:
+                      'Tekan New Chat untuk bertanya soal materi yang sedang kamu baca.',
+                  mascot: Mascots.lookingBack,
+                )
+              : Column(
+                  children: [
+                    for (final session in list)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: S.xs),
+                        child: GestureDetector(
+                          onTap: () =>
+                              context.push('/ai/session/${session.id}'),
+                          child: ClayCard(
+                            padding: const EdgeInsets.fromLTRB(
+                              S.sm + 2,
+                              S.sm,
+                              S.xs,
+                              S.sm,
                             ),
-                            const SizedBox(height: S.xs),
-                            Row(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  relativeTime(session.updatedAt),
-                                  style: AppText.label(9, c.muted),
-                                ),
-                                const SizedBox(width: S.xs),
-                                ClayChip(session.platform),
-                                if (session.messages.length > 4) ...[
-                                  const SizedBox(width: S.xs),
-                                  Text(
-                                    '${session.messages.length} PESAN',
-                                    style: AppText.label(9, c.muted),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        session.title,
+                                        style: AppText.label(
+                                          16,
+                                          c.ink,
+                                          spacing: .2,
+                                        ),
+                                      ),
+                                      const SizedBox(height: S.xs),
+                                      Row(
+                                        children: [
+                                          Text(
+                                            relativeTime(session.updatedAt),
+                                            style: AppText.label(9, c.muted),
+                                          ),
+                                          const SizedBox(width: S.xs),
+                                          const ClayChip('mobile'),
+                                          const SizedBox(width: S.xs),
+                                          Text(
+                                            '${session.messagesCount} PESAN',
+                                            style: AppText.label(9, c.muted),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                ),
+                                GestureDetector(
+                                  onTap: _deleting.contains(session.id)
+                                      ? null
+                                      : () => _delete(session),
+                                  behavior: HitTestBehavior.opaque,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(S.xs),
+                                    child: _deleting.contains(session.id)
+                                        ? const SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : PixelIcon(
+                                            PixelSprites.trash,
+                                            size: 20,
+                                            color: c.muted,
+                                          ),
+                                  ),
+                                ),
                               ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
-                      GestureDetector(
-                        onTap: () => _delete(context, ref, session.id, session.title),
-                        behavior: HitTestBehavior.opaque,
-                        child: Padding(
-                          padding: const EdgeInsets.all(S.xs),
-                          child: PixelIcon(PixelSprites.trash, size: 20, color: c.muted),
-                        ),
-                      ),
-                    ],
-                  ),
+                  ],
                 ),
-              ),
-            ),
+        ),
         const SizedBox(height: S.sm),
-        Text('Chat otomatis dihapus setelah 30 hari.', style: AppText.label(9, c.muted)),
+        Text(
+          'Chat otomatis dihapus setelah 30 hari.',
+          style: AppText.label(9, c.muted),
+        ),
         const SizedBox(height: S.md),
         Text(
           'Jawaban dibatasi 200 kata dan hanya untuk topik keamanan siber. Sesi mobile terpisah dari web.',

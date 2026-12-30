@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/clay.dart';
 import '../../data/app_state.dart';
+import '../../data/controllers/chat_controllers.dart';
 import '../../data/models.dart';
 import '../widgets/clay_widgets.dart';
 
@@ -13,6 +14,7 @@ class HomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(appStateProvider);
+    final chatCount = ref.watch(chatSessionsProvider).value?.length ?? 0;
     final profile = state.profile;
     final c = Clay.of(context);
     final now = DateTime.now();
@@ -108,8 +110,8 @@ class HomePage extends ConsumerWidget {
               const SizedBox(height: S.md),
               ProgressLine(
                 label: 'Sesi chat',
-                valueText: '${state.sessions.length}/30',
-                value: state.sessions.length / 30,
+                valueText: '$chatCount/30',
+                value: chatCount / 30,
               ),
             ],
           ),

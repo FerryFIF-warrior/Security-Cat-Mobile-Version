@@ -185,43 +185,124 @@ class SourceRef {
   final String excerpt;
   final String moduleId;
   const SourceRef({required this.title, required this.excerpt, required this.moduleId});
+
+  /// Backend: `{id, judul, halaman}` → `{title: judul, excerpt: halaman ?? '', moduleId: id}`.
+  factory SourceRef.fromJson(Map<String, dynamic> json) => SourceRef(
+    title: '${json['judul'] ?? 'Materi'}',
+    excerpt: json['halaman'] == null ? '' : '${json['halaman']}',
+    moduleId: '${json['id'] ?? ''}',
+  );
 }
 
 class ChatMessage {
+  /// ID server; null untuk fallback lokal yang tidak tersimpan di MySQL.
+  final int? id;
+  final String role; // user | assistant
   final String text;
-  final bool fromUser;
   final DateTime time;
   final List<SourceRef> sources;
   final bool fallback;
-  int feedback; // 0 none · 1 up · -1 down
+
+  /// ok | not_found | unsafe | error dari server, atau `offline` untuk fallback lokal.
+  final String? status;
+  int feedback; // 0 none, 1 like, -1 dislike
 
   ChatMessage({
+    this.id,
+    required this.role,
     required this.text,
-    required this.fromUser,
     required this.time,
     this.sources = const [],
     this.fallback = false,
+    this.status,
     this.feedback = 0,
   });
+
+  bool get fromUser => role == 'user';
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json, {String? status}) {
+    final fallback = status == 'error' || status == 'offline';
+    return ChatMessage(
+      id: (json['id'] as num?)?.toInt(),
+      role: '${json['role'] ?? 'assistant'}',
+      text: '${json['message'] ?? ''}',
+      time: DateTime.tryParse('${json['created_at'] ?? ''}')?.toLocal() ?? DateTime.now(),
+      sources: [
+        for (final s in (json['source_refs'] as List? ?? const []))
+          if (s is Map) SourceRef.fromJson(Map<String, dynamic>.from(s)),
+      ],
+      fallback: fallback,
+      status: status,
+      feedback: (json['feedback'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  ChatMessage withFeedback(int value) => ChatMessage(
+    id: id,
+    role: role,
+    text: text,
+    time: time,
+    sources: sources,
+    fallback: fallback,
+    status: status,
+    feedback: value,
+  );
 }
 
 class ChatSession {
-  final String id;
-  String title;
-  String platform;
-  DateTime updatedAt;
-  final List<ChatMessage> messages;
+  final int id;
+  final String title;
+  final int messagesCount;
+  final DateTime updatedAt;
 
-  ChatSession({
+  const ChatSession({
     required this.id,
     required this.title,
     required this.updatedAt,
-    this.platform = 'mobile',
-    List<ChatMessage>? messages,
-  }) : messages = messages ?? [];
+    this.messagesCount = 0,
+  });
 
-  String get lastMessagePreview =>
-      messages.isEmpty ? 'Belum ada pesan.' : messages.last.text;
+  factory ChatSession.fromJson(Map<String, dynamic> json) => ChatSession(
+    id: (json['id'] as num?)?.toInt() ?? 0,
+    title: '${json['title'] ?? 'Sesi Baru'}',
+    messagesCount: (json['messages_count'] as num?)?.toInt() ?? 0,
+    updatedAt: DateTime.tryParse('${json['updated_at'] ?? ''}')?.toLocal() ?? DateTime.now(),
+  );
+}
+
+/// Respons `POST /chat/sessions/{id}/messages`: satu giliran tanya-jawab.
+class ChatTurn {
+  final String status;
+  final double? distance;
+  final ChatSession session;
+  final ChatMessage userMessage;
+  final ChatMessage assistantMessage;
+
+  const ChatTurn({
+    required this.status,
+    this.distance,
+    required this.session,
+    required this.userMessage,
+    required this.assistantMessage,
+  });
+
+  factory ChatTurn.fromJson(Map<String, dynamic> json) {
+    final status = '${json['status'] ?? 'error'}';
+    return ChatTurn(
+      status: status,
+      distance: (json['distance'] as num?)?.toDouble(),
+      session: ChatSession.fromJson(
+        Map<String, dynamic>.from(json['session'] as Map? ?? const {}),
+      ),
+      userMessage: ChatMessage.fromJson(
+        Map<String, dynamic>.from(json['user_message'] as Map? ?? const {}),
+      ),
+      assistantMessage: ChatMessage.fromJson(
+        Map<String, dynamic>.from(json['assistant_message'] as Map? ?? const {}),
+        status: status,
+      ),
+    );
+  }
 }
 
 class Profile {

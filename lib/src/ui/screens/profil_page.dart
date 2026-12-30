@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/clay.dart';
 import '../../data/app_state.dart';
+import '../../data/controllers/chat_controllers.dart';
 import '../../data/models.dart';
 import '../widgets/clay_widgets.dart';
 
@@ -18,10 +19,7 @@ class ProfilPage extends ConsumerWidget {
     final materiPercent = (state.modulesDone / state.modules.length * 100).round();
     final simPercent =
         (state.sims.fold<int>(0, (sum, s) => sum + s.progress) / state.sims.length).round();
-    final chatCount = state.sessions
-        .expand((s) => s.messages)
-        .where((m) => m.fromUser)
-        .length;
+    final chatCount = ref.watch(chatSessionsProvider).value?.length ?? 0;
     final previewModules = state.modules.take(2).toList();
     final previewSims = state.sims.take(2).toList();
     final earned = state.badges.where((b) => b.earned).take(3).toList();

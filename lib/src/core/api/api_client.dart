@@ -75,6 +75,14 @@ class ApiClient {
     Map<String, dynamic>? body,
   ]) => _send(() => _dio.post<dynamic>(path, data: body));
 
+  Future<Map<String, dynamic>> patchJson(
+    String path, [
+    Map<String, dynamic>? body,
+  ]) => _send(() => _dio.patch<dynamic>(path, data: body));
+
+  Future<Map<String, dynamic>> deleteJson(String path) =>
+      _send(() => _dio.delete<dynamic>(path));
+
   Future<Map<String, dynamic>> _send(
     Future<Response<dynamic>> Function() request,
   ) async {
@@ -103,6 +111,7 @@ class ApiClient {
       return const ApiException(
         'Sesi berakhir. Silakan login lagi.',
         sessionExpired: true,
+        statusCode: 401,
       );
     }
 
@@ -119,13 +128,24 @@ class ApiClient {
           }
         }
       }
-      return ApiException(messageOr('Data belum valid.'), fieldErrors: fields);
+      return ApiException(
+        messageOr('Data belum valid.'),
+        fieldErrors: fields,
+        statusCode: 422,
+      );
     }
 
     if (status == null || status >= 500) {
-      return const ApiException('Server tidak bisa dihubungi. Coba lagi.');
+      return ApiException(
+        'Server tidak bisa dihubungi. Coba lagi.',
+        offline: true,
+        statusCode: status,
+      );
     }
 
-    return ApiException(messageOr('Permintaan gagal ($status).'));
+    return ApiException(
+      messageOr('Permintaan gagal ($status).'),
+      statusCode: status,
+    );
   }
 }

@@ -1,14 +1,13 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
-import '../core/ai_tutor.dart';
 import 'models.dart';
 import 'seed.dart';
 
 /// Local persistence. Hive keeps theme, onboarding flag and the demo progress;
-/// the Sanctum token lives in secure storage (PRD §5.1).
+/// the Sanctum token lives in secure storage (PRD Â§5.1).
 class Store {
   static const _boxName = 'security_cat';
   static Box? _box;
@@ -78,7 +77,6 @@ class AppState {
   final List<LearningModule> modules;
   final List<SimInfo> sims;
   final List<BadgeItem> badges;
-  final List<ChatSession> sessions;
   final List<ActivityItem> activities;
   bool notifications;
 
@@ -87,7 +85,6 @@ class AppState {
     required this.modules,
     required this.sims,
     required this.badges,
-    required this.sessions,
     required this.activities,
     this.notifications = true,
   });
@@ -98,7 +95,6 @@ class AppState {
     modules: modules,
     sims: sims,
     badges: badges,
-    sessions: sessions,
     activities: activities,
     notifications: notifications,
   );
@@ -111,13 +107,6 @@ class AppState {
     (s) => s.key == key,
     orElse: () => sims.first,
   );
-
-  ChatSession? session(String id) {
-    for (final s in sessions) {
-      if (s.id == id) return s;
-    }
-    return null;
-  }
 }
 
 AppState seedState() => AppState(
@@ -125,7 +114,6 @@ AppState seedState() => AppState(
   modules: Seed.modules(),
   sims: Seed.sims(),
   badges: Seed.badges(),
-  sessions: Seed.sessions(),
   activities: Seed.activities(),
 );
 
@@ -148,7 +136,6 @@ class AppStateController extends Notifier<AppState> {
   void _commit(void Function(AppState state) change) {
     final next = state;
     change(next);
-    next.sessions.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     state = next.refresh();
     Store.put('app_state', _encode(state));
   }
@@ -170,80 +157,7 @@ class AppStateController extends Notifier<AppState> {
   // Progres modul dan simulator tidak lagi ditulis lokal: sumbernya API
   // (`module_reads` dan `mobile_simulation_attempts`). XP tidak bertambah dari
   // membaca modul atau menjalankan simulator mobile.
-
-  ChatSession newSession() {
-    final session = ChatSession(
-      id: 's${DateTime.now().millisecondsSinceEpoch}',
-      title: 'Chat Baru',
-      updatedAt: DateTime.now(),
-    );
-    state.sessions.insert(0, session);
-    _commit((_) {});
-    return session;
-  }
-
-  void addUserMessage(String sessionId, String text) {
-    final prompt = text.trim();
-    if (prompt.isEmpty) return;
-    final session = state.session(sessionId);
-    if (session == null) return;
-
-    session.messages.add(
-      ChatMessage(text: prompt, fromUser: true, time: DateTime.now()),
-    );
-    if (session.title == 'Chat Baru') {
-      final words = prompt.split(RegExp(r'\s+')).take(4).join(' ');
-      session.title = words.isEmpty ? 'Chat Baru' : words;
-    }
-    session.updatedAt = DateTime.now();
-    _commit((_) {});
-  }
-
-  /// Appends the guardrailed assistant reply for the last user message.
-  void addReply(String sessionId) {
-    final session = state.session(sessionId);
-    if (session == null) return;
-    String? prompt;
-    for (final m in session.messages.reversed) {
-      if (m.fromUser) {
-        prompt = m.text;
-        break;
-      }
-    }
-    if (prompt == null) return;
-    final reply = AiTutor.reply(prompt, state.modules);
-    session.messages.add(
-      ChatMessage(
-        text: reply.text,
-        fromUser: false,
-        time: DateTime.now(),
-        sources: reply.sources,
-        fallback: reply.fallback,
-      ),
-    );
-    session.updatedAt = DateTime.now();
-    _commit((s) {
-      s.activities.insert(
-        0,
-        ActivityItem(
-          text: 'Tanya AI: ${session.title}',
-          time: DateTime.now(),
-          kind: ActivityKind.chat,
-        ),
-      );
-    });
-  }
-
-  void setFeedback(String sessionId, int index, int value) {
-    final session = state.session(sessionId);
-    if (session == null || index >= session.messages.length) return;
-    final msg = session.messages[index];
-    msg.feedback = msg.feedback == value ? 0 : value;
-    _commit((_) {});
-  }
-
-  void deleteSession(String sessionId) =>
-      _commit((s) => s.sessions.removeWhere((x) => x.id == sessionId));
+  // Chat juga tidak lagi disimpan di AppState: sumbernya `/chat/*` (PRD-05).
 
   void clearCache() {
     // shortcut: module content is bundled in this prototype, so only the cache
@@ -267,29 +181,6 @@ Map<String, dynamic> _encode(AppState s) => {
     for (final b in s.badges)
       if (b.earned) b.name: b.earnedOn,
   },
-  'sessions': [
-    for (final c in s.sessions)
-      {
-        'id': c.id,
-        'title': c.title,
-        'platform': c.platform,
-        'at': c.updatedAt.millisecondsSinceEpoch,
-        'msgs': [
-          for (final m in c.messages)
-            {
-              't': m.text,
-              'u': m.fromUser,
-              'at': m.time.millisecondsSinceEpoch,
-              'f': m.feedback,
-              'fb': m.fallback,
-              'src': [
-                for (final r in m.sources)
-                  {'title': r.title, 'ex': r.excerpt, 'id': r.moduleId},
-              ],
-            },
-        ],
-      },
-  ],
   'activities': [
     for (final a in s.activities.take(20))
       {'t': a.text, 'at': a.time.millisecondsSinceEpoch, 'k': a.kind.name},
@@ -333,43 +224,6 @@ AppState _decode(Map<dynamic, dynamic> map) {
     }
   }
 
-  final sessions = map['sessions'] as List?;
-  if (sessions != null && sessions.isNotEmpty) {
-    s.sessions
-      ..clear()
-      ..addAll(sessions.map((raw) {
-        final c = raw as Map;
-        return ChatSession(
-          id: c['id'] as String,
-          title: c['title'] as String? ?? 'Chat',
-          platform: c['platform'] as String? ?? 'mobile',
-          updatedAt: DateTime.fromMillisecondsSinceEpoch(
-            (c['at'] as num).toInt(),
-          ),
-          messages: [
-            for (final m in (c['msgs'] as List? ?? []))
-              ChatMessage(
-                text: (m as Map)['t'] as String? ?? '',
-                fromUser: m['u'] as bool? ?? false,
-                time: DateTime.fromMillisecondsSinceEpoch(
-                  (m['at'] as num?)?.toInt() ?? 0,
-                ),
-                feedback: (m['f'] as num?)?.toInt() ?? 0,
-                fallback: m['fb'] as bool? ?? false,
-                sources: [
-                  for (final r in (m['src'] as List? ?? []))
-                    SourceRef(
-                      title: (r as Map)['title'] as String? ?? '',
-                      excerpt: r['ex'] as String? ?? '',
-                      moduleId: r['id'] as String? ?? '',
-                    ),
-                ],
-              ),
-          ],
-        );
-      }));
-  }
-
   final activities = map['activities'] as List?;
   if (activities != null && activities.isNotEmpty) {
     s.activities
@@ -389,6 +243,5 @@ AppState _decode(Map<dynamic, dynamic> map) {
       }));
   }
 
-  s.sessions.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   return s;
 }

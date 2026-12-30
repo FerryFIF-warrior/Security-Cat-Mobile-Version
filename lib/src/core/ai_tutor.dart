@@ -29,7 +29,7 @@ class AiTutor {
       return SourceRef(
         title: m.title,
         excerpt: m.summary,
-        moduleId: 'MODUL ${m.number.toString().padLeft(2, '0')} · ${m.difficulty.label.toUpperCase()}',
+        moduleId: m.id,
       );
     }
 
