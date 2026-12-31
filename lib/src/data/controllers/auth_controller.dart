@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_config.dart';
 import '../../core/api/api_exception.dart';
+import '../../core/push/push_coordinator.dart';
 import '../app_state.dart';
 import '../models/auth_result.dart';
 import '../models/progression.dart';
@@ -140,6 +143,7 @@ class AuthController extends AsyncNotifier<AuthState> {
   /// Revoke token (best effort) → hapus token → hapus cache user → reset state.
   Future<void> logout() async {
     final active = _activeUserId();
+    await _unregisterPushToken();
     // Revoke dulu selagi token masih ada; kegagalan jaringan/4xx diabaikan
     // supaya sesi lokal tetap bersih (PRD-06 §5.4).
     try {
@@ -203,5 +207,25 @@ class AuthController extends AsyncNotifier<AuthState> {
     await Store.setLastUserId(id);
     await Store.writeCache(id, 'profile', result.toJson());
     state = AsyncData(AuthAuthenticated(result.user, result.progression));
+    unawaited(_syncPushToken());
+  }
+
+  Future<void> _syncPushToken() async {
+    try {
+      final messaging = ref.read(pushMessagingProvider);
+      await messaging.init();
+      final token = await messaging.getToken();
+      if (token == null || token.isEmpty) return;
+      await ref.read(deviceTokenRepositoryProvider).register(token: token);
+    } catch (_) {}
+  }
+
+  Future<void> _unregisterPushToken() async {
+    try {
+      final messaging = ref.read(pushMessagingProvider);
+      final token = await messaging.getToken();
+      if (token == null || token.isEmpty) return;
+      await ref.read(deviceTokenRepositoryProvider).unregister(token);
+    } catch (_) {}
   }
 }
